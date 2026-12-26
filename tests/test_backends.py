@@ -15,6 +15,7 @@ from ckksml import CKKSParams
 from ckksml.ckks import available_backends, default_backend, get_library
 from ckksml.ckks.approx import ChebyshevApprox, SignApprox, power_to_cheb
 from ckksml.ckks.backend import Backend, DepthTracker, NumpyBackend, Tracked
+from ckksml.ckks.context import CKKSContext
 from ckksml.ckks.libraries import PREFERENCE
 from ckksml.ckks.polynomials import chebyshev_series, power_series
 from ckksml.deployment import FHEModelClient, FHEModelDev, FHEModelServer
@@ -541,3 +542,19 @@ def test_the_number_of_threads_can_be_set_inside_python(name):
     clean = {key: value for key, value in os.environ.items() if key != "CKKSML_NUM_THREADS"}
     run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, env=clean)
     assert run.stdout.split() == ["1"], run.stderr
+
+
+@pytest.mark.skipif("seal" not in available_backends(), reason="needs Microsoft SEAL")
+def test_seal_weights_that_almost_encode_to_zero():
+    # a weight of half a unit is rounded to 0 or to 1 depending on the scale of the level; SEAL refuses products by 0
+    ctx = CKKSContext(CKKSParams(**dict(CKKSParams.insecure_test(ring_dim=1 << 12).to_dict(), backend="seal")), 4)
+    ctx.keygen()
+    B = ctx.evaluator()
+    x = np.linspace(-1, 1, 8)
+    top = ctx.encrypt(x)
+    lower = B.mul(top, top)
+    half = [0.5 / scale for scale in B.scales]
+    for weight in half + [w * (1 + 1e-12) for w in half] + [w * (1 - 1e-12) for w in half]:
+        for weights in ([weight, 0.5, weight / 3], [weight, weight, weight], [0.5, weight, weight]):
+            out = ctx.decrypt(B.wsum([top, top, lower], weights))[:8]
+            np.testing.assert_allclose(out, weights[0] * x + weights[1] * x + weights[2] * x * x, atol=1e-5)

@@ -355,9 +355,13 @@ class SEALBackend(Backend):
         return s if s is not None else np.asarray(c, dtype=np.float64)
 
     def _negligible(self, c, level: int) -> bool:
-        """True if the constant encodes to zero at ``level`` (every |c| * Delta_l below 1/2): SEAL refuses the
-        exactly-zero ("transparent") ciphertext a multiplication by it would give."""
-        return float(np.max(np.abs(c))) * self.scales[level] < 0.5
+        """True if the constant encodes to zero at ``level``: SEAL refuses the exactly-zero ("transparent")
+        ciphertext a multiplication by it would give. The encoded constant decides near the limit, where the
+        rounding errors of the encoding matter."""
+        size = float(np.max(np.abs(c))) * self.scales[level]
+        if size < 0.5:
+            return True
+        return size < self.ctx.ring_dim and self._plain(c, level, self.scales[level]).is_zero()
 
     # ------------------------------------------------------------------ primitives
     def add(self, a, b):
@@ -412,14 +416,15 @@ class SEALBackend(Backend):
 
     def wsum(self, values, weights, bias=None):
         self.ops["wsum"] += 1
-        level = min(self.level(v) for v in values)
-        pairs = [(v, float(w)) for v, w in zip(values, weights) if not self._negligible(w, level)]
+        pairs, count = [(v, float(w)) for v, w in zip(values, weights)], None
+        while pairs and len(pairs) != count:        # without a term, the sum may be at a level with another scale
+            count, level = len(pairs), min(self.level(v) for v, _ in pairs)
+            pairs = [(v, w) for v, w in pairs if not self._negligible(w, level)]
         if not pairs:
             out = self.mul(values[0], 0.0)
         elif len(pairs) == 1:
             out = self.mul(pairs[0][0], pairs[0][1])
         else:
-            level = min(self.level(v) for v, _ in pairs)
             scale = self.scales[level]
             acc = None
             for v, w in pairs:

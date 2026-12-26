@@ -12,6 +12,9 @@
 - Polynomials take fewer products of ciphertexts on Lattigo, SEAL and ckksml-engine: 5 instead of 6 for a sign stage of
   degree 9, 7 instead of 9 for degree 16. Some degrees, such as 7, also take one level less.
 - `CKKSML_NUM_THREADS` set inside Python now limits Lattigo on Linux too.
+- SEAL no longer stops with "result ciphertext is transparent" when a weight of a polynomial is about half a unit in the
+  last place, which happened with `SplineTransformer`.
+- The test suite runs an encrypted prediction or transformation of every model, on every backend.
 
 ## 0.1.0rc2 (2026-12-26)
 
