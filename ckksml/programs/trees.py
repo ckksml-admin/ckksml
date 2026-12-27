@@ -17,12 +17,14 @@ only S and the number of blocks per ciphertext, which are public). For level k o
 server builds in one shot, for all leaves and samples, the k-th literal of every leaf:
 
 * comparison="bits" (inputs quantized to n_bits, the default - exact, shallow):
-  the client sends the bits q_{f,i} of each quantized feature. For a per-slot plaintext threshold T
-      [q > T] = sum_i  q_i (1 - T_i) * prod_{j > i} eq_j,   eq_j = (2T_j - 1) q_j + (1 - T_j)
-  eq_j and q_i(1 - T_i) are *linear* in the encrypted bits, so feature selection, orientation
-  (q <= T is evaluated as the complement-bit comparison) and thresholds are all folded into one
-  plaintext-weighted sum per bit. Depth = 2 + ceil(log2(n_bits)), and the result is EXACT
-  (no approximation; only CKKS noise).
+  the quantized feature is read by digits of two bits, q = sum_i d_i 4^i, and the client sends, for each
+  digit, its bits and their product. For a per-slot plaintext threshold T with digits T_i
+      [q > T] = sum_i  [d_i > T_i] * prod_{j > i} [d_j = T_j]
+  Both comparisons of a digit are *linear* in what the client sent, so thresholds and orientation (q <= T is
+  the comparison of the complements) are plaintext-weighted sums. With D = ceil(n_bits / 2) digits, the depth
+  is 2 + ceil(log2 D): feature selection, linear forms, products. It is one less when few features are
+  compared at each level of the paths, because the selection is then folded into the linear forms. The result
+  is EXACT (no approximation; only CKKS noise).
 * comparison="sign" (float inputs, n_bits=None): literal = step(+-(x_f - t) / R_f) with the composite
   sign of Cheon-Kim-Kim; accurate for |x - t| >= eps * R (eps from calibration data).
 
@@ -371,6 +373,12 @@ def extract_random_trees_embedding(model) -> EnsembleSpec:
     return spec
 
 
+# Bits that a comparison reads at once. The client sends 2^b - 1 vectors for each b bits.
+BITS_PER_DIGIT = 2
+# Features of one level of the paths up to which the server selects the feature and compares it with one product by
+# constants. It takes one level less, and more constants.
+MERGED_FEATURES = 8
+
 # ==============================================================================================
 # Quantization of inputs (n_bits) and integer thresholds
 # ==============================================================================================
@@ -406,9 +414,33 @@ class FeatureQuantizer:
             raise RuntimeError("tree comparison is not monotone on the quantization grid")
         return T
 
-    def bits(self, Q):
-        """(n, F, n_bits) bit decomposition, LSB first."""
-        return (Q[:, :, None] >> np.arange(self.n_bits)) & 1
+    @property
+    def groups(self) -> list[tuple[int, int]]:
+        """(first bit, number of bits) of each digit that a comparison reads at once, the least significant first."""
+        return [(i, min(BITS_PER_DIGIT, self.n_bits - i)) for i in range(0, self.n_bits, BITS_PER_DIGIT)]
+
+    @property
+    def masks(self) -> list[int]:
+        """What the client sends of a quantized value: for each mask, whether all its bits are 1.
+
+        Any function of a digit is a linear combination of these products of its bits, so the server needs no
+        product of ciphertexts to compare one digit."""
+        return [m << first for first, size in self.groups for m in range(1, 1 << size)]
+
+    def products(self, Q):
+        """(n, F, len(masks)) products of the bits of the quantized values, 0 or 1."""
+        masks = np.array(self.masks)
+        return ((Q[:, :, None] & masks) == masks).astype(np.int64)
+
+
+def _on_products(values) -> np.ndarray:
+    """The coefficients of a function of a digit on 1 and on the products of its bits, in the order of the masks."""
+    c = np.array(values, dtype=np.float64)
+    for bit in range(int(np.log2(len(c)))):
+        for m in range(len(c)):
+            if m >> bit & 1:
+                c[m] -= c[m ^ (1 << bit)]
+    return c
 
 
 # ==============================================================================================
@@ -418,7 +450,7 @@ class FeatureQuantizer:
 
 class TreeLayout(BlockLayout):
     """Blocks hold leaves (one block per leaf position of every tree); the client tiles its inputs (the bits
-    of the quantized features, or the features) over every block."""
+    of the quantized features and their products, or the features) over every block."""
 
     kind = "tree"
 
@@ -442,7 +474,7 @@ class TreeLayout(BlockLayout):
         q = self.program.quantizer
         if q is None:
             return X
-        return q.bits(q.quant(X)).reshape(len(X), -1).astype(np.float64)
+        return q.products(q.quant(X)).reshape(len(X), -1).astype(np.float64)
 
     def pad_row(self):
         # zero bits are exact; float inputs are padded with the box centre (in range)
@@ -490,7 +522,8 @@ class TreeProgram(CKKSProgram):
         self.n_out = spec.n_out
         self.n_features = len(box.lo)
         self.blocks, self.depth = self._build_blocks()
-        self.n_input_vectors = self.n_features * (quantizer.n_bits if quantizer else 1)
+        self.n_input_vectors = self.n_features * (len(quantizer.masks) if quantizer else 1)
+        self.merged = self._features_per_level() <= MERGED_FEATURES
         self._chunk_cache = {}
 
     def trace_counts(self, slots):
@@ -547,6 +580,11 @@ class TreeProgram(CKKSProgram):
                     blocks.append({"tree": ti, "lits": lits, "value": leaf.value})
         depth = max(1, max(len(b["lits"]) for b in blocks))
         return blocks, depth
+
+    def _features_per_level(self) -> int:
+        """The most features that the conditions at one level of the paths compare."""
+        levels = [{b["lits"][k][1] for b in self.blocks if k < len(b["lits"])} for k in range(self.depth)]
+        return max(map(len, levels))
 
     # -------------------------------------------------------------- plaintext constants per S
     def chunk_constants(self, S: int, blocks_per_ct: int):
@@ -625,7 +663,6 @@ class TreeProgram(CKKSProgram):
     def _chunk_vectors(self, items, S, blocks_per_ct, per_tree_mode, sum_count):
         slots = S * blocks_per_ct
         D, F = self.depth, self.n_features
-        nb = self.quantizer.n_bits if self.quantizer else 1
 
         def per_block(values_by_block):
             v = np.repeat(values_by_block, S)
@@ -640,35 +677,40 @@ class TreeProgram(CKKSProgram):
         levels = []
         for k in range(D):
             if self.quantizer is not None:
-                # selection (shared by all bits):  Q_i = sum_f q_{f,i} * Mask_f      (1 level)
-                # threshold/orientation per bit:   eq_i = Q_i*Keq_i + Ceq_i, a_i = Q_i*Ka_i + Ca_i  (1 level)
+                groups = self.quantizer.groups
                 Mask = np.zeros((F, blocks_per_ct))
-                Keq = np.zeros((nb, blocks_per_ct))
-                Ceq = np.ones((nb, blocks_per_ct))
-                Ka = np.zeros((nb, blocks_per_ct))
-                Ca = np.zeros((nb, blocks_per_ct))
-                C1 = np.ones(blocks_per_ct)          # literal = gt + C1 (C1 = 1 for padding / const)
+                C1 = np.ones(blocks_per_ct)          # literal = above + C1 (C1 = 1 for padding / const)
+                # each digit of x against the one of the threshold, on 1 and on the products of its bits
+                above = [np.zeros((1 << size, blocks_per_ct)) for _, size in groups]
+                equal = [np.zeros((1 << size, blocks_per_ct)) for _, size in groups]
+                for eq in equal:
+                    eq[0] = 1.0
                 for pos, b in items:
                     if k >= len(b["lits"]):
                         continue
                     _, f, T, flipped = b["lits"][k]
-                    o = 1.0 if flipped else 0.0
                     Mask[f, pos] = 1.0
                     C1[pos] = 0.0
-                    for i in range(nb):
-                        Ti = (T >> i) & 1
-                        Keq[i, pos] = (2 * Ti - 1) * (1 - 2 * o)
-                        Ceq[i, pos] = (2 * Ti - 1) * o + (1 - Ti)
-                        Ka[i, pos] = (1 - Ti) * (1 - 2 * o)
-                        Ca[i, pos] = (1 - Ti) * o
-                lv = {
-                    "mask": [(f, per_block(Mask[f])) for f in range(F) if np.any(Mask[f])],
-                    "Keq": [per_block(Keq[i]) for i in range(nb)],
-                    "Ceq": [per_block(Ceq[i]) for i in range(nb)],
-                    "Ka": [per_block(Ka[i]) if np.any(Ka[i]) else None for i in range(nb)],
-                    "Ca": [per_block(Ca[i]) for i in range(nb)],
-                    "C1": per_block(C1),
-                }
+                    for g, (first, size) in enumerate(groups):
+                        digit = np.arange(1 << size)
+                        digit = digit[::-1] if flipped else digit
+                        limit = (T >> first) & ((1 << size) - 1)
+                        above[g][:, pos] = _on_products(digit > limit)
+                        equal[g][:, pos] = _on_products(digit == limit)
+                used = [f for f in range(F) if np.any(Mask[f])]
+
+                def combination(c, masks=Mask, used=used):
+                    """Constants of a combination of the products of a digit, or None where it is zero."""
+                    if not np.any(c):
+                        return None
+                    constant = per_block(c[0])
+                    if not self.merged:
+                        return [(m, per_block(c[m])) for m in range(1, len(c)) if np.any(c[m])], constant
+                    return [(m, f, per_block(c[m] * masks[f])) for m in range(1, len(c)) for f in used
+                            if np.any(c[m] * masks[f])], constant
+
+                lv = {"mask": [(f, per_block(Mask[f])) for f in used], "C1": per_block(C1),
+                      "above": [combination(c) for c in above], "equal": [combination(c) for c in equal]}
             else:
                 M = np.zeros((F, blocks_per_ct))
                 C = np.ones(blocks_per_ct)           # padding: D = +1 -> step = 1
@@ -697,18 +739,35 @@ class TreeProgram(CKKSProgram):
         return B.add(acc, const)
 
     def _literal_bits(self, B, inputs, lv):
-        nb = self.quantizer.n_bits
         if not lv["mask"]:
             return None                                       # every block is padding at this level
-        Q = [B.sum([B.mul(inputs[f * nb + i], m) for f, m in lv["mask"]]) for i in range(nb)]
-        # From the most significant bit to the least: whether the bit of x is above the one of the threshold (None =
-        # never), and whether they are equal (not needed for the last one).
-        parts = []
-        for i in reversed(range(nb)):
-            above = None if lv["Ka"][i] is None else B.add(B.mul(Q[i], lv["Ka"][i]), lv["Ca"][i])
-            parts.append((above, B.add(B.mul(Q[i], lv["Keq"][i]), lv["Ceq"][i]) if i else None))
-        # Two neighbouring groups of bits make one: above = above_1 + equal_1 above_0, equal = equal_1 equal_0. The
-        # depth is ceil(log2(nb)), with one product for each pair, and another where "equal" is still needed.
+        q = self.quantizer
+        n = len(q.masks)
+        first = 0
+        parts = []            # for each digit, from the least significant: whether x is above, and whether it is equal
+        for g, (_, size) in enumerate(q.groups):
+            def product(m, first=first):
+                """Product number ``m`` of the digit, of the feature that each block compares."""
+                return B.sum([B.mul(inputs[f * n + first + m - 1], mask) for f, mask in lv["mask"]])
+
+            chosen = {} if self.merged else {m: product(m) for m in range(1, 1 << size)}
+
+            def combine(c, first=first, chosen=chosen):
+                if c is None:
+                    return None
+                terms, constant = c
+                if self.merged:
+                    values = [B.mul(inputs[f * n + first + m - 1], v) for m, f, v in terms]
+                else:
+                    values = [B.mul(chosen[m], v) for m, v in terms]
+                return B.add(B.sum(values), constant)
+
+            # "equal" is not needed for the least significant digit
+            parts.append((combine(lv["above"][g]), combine(lv["equal"][g]) if g else None))
+            first += (1 << size) - 1
+        parts.reverse()
+        # Two neighbouring digits make one: above = above_1 + equal_1 above_0, equal = equal_1 equal_0. The depth is
+        # ceil(log2(digits)), with one product for each pair, and another where "equal" is still needed.
         while len(parts) > 1:
             pairs = []
             for (a1, e1), (a0, e0) in zip(parts[::2], parts[1::2]):

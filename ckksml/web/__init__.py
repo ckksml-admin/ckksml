@@ -371,7 +371,7 @@ def _layout(p, slots: int) -> dict:
         out = {"kind": "block", "max_samples": slots // need}
         q = p.quantizer
         if q is not None:
-            out["quantizer"] = {"bits": q.n_bits, "lower": _values(q.lo), "step": _values(q.step)}
+            out["quantizer"] = {"bits": q.n_bits, "masks": q.masks, "lower": _values(q.lo), "step": _values(q.step)}
         if p.output == "per_tree":
             columns = p.spec.post in ("weighted_median", "leaf_index")
             out["trees"] = {"count": len({b["tree"] for b in p.blocks}), "leaves": need,

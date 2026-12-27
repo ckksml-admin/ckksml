@@ -340,8 +340,8 @@ function arrange(layout, slots, n, center) {
     case "block": {
       const size = Math.min(nextPower(n), layout.max_samples);
       const { quantizer, trees } = layout;
-      const inputs = (row) => (quantizer ? bits(quantizer, row) : row);
-      const padding = quantizer ? new Array(features * quantizer.bits).fill(0) : center;
+      const inputs = (row) => (quantizer ? bitProducts(quantizer, row) : row);
+      const padding = quantizer ? new Array(features * quantizer.masks.length).fill(0) : center;
       return grid(
         size,
         (rows) => {
@@ -358,12 +358,12 @@ function arrange(layout, slots, n, center) {
   }
 }
 
-/** The bits of the quantized features, from the least significant one. */
-function bits(quantizer, row) {
+/** For each quantized feature and each mask, whether all the bits of the mask are 1. */
+function bitProducts(quantizer, row) {
   const most = 2 ** quantizer.bits - 1;
   return row.flatMap((x, f) => {
     const q = Math.min(Math.max(rint((x - quantizer.lower[f]) / quantizer.step[f]), 0), most);
-    return Array.from({ length: quantizer.bits }, (_, b) => (q >> b) & 1);
+    return quantizer.masks.map((mask) => ((q & mask) === mask ? 1 : 0));
   });
 }
 

@@ -6,6 +6,7 @@ from conftest import FAST, SEAL_DEFAULT, too_deep_for_seal
 
 import ckksml.sklearn as cs
 import ckksml.xgboost as cx
+from ckksml.programs import trees
 from ckksml.programs.trees import extract_sklearn, extract_xgboost
 
 N_EXEC = 12
@@ -59,6 +60,31 @@ def test_tree_classifiers_bits(cls, kw, output, binary_data):
         assert np.abs(p_exe - p_sim).max() < 2e-3
         if output != "proba":
             np.testing.assert_allclose(p_sim, m.sklearn_model_.predict_proba(Xq[:N_EXEC]), atol=1e-6)
+
+
+@pytest.mark.parametrize("merged", [0, 8])
+@pytest.mark.parametrize("n_bits", range(1, 8))
+def test_every_value_against_every_threshold(n_bits, merged, monkeypatch):
+    """Both directions of each comparison, for every number of digits, with and without the merged selection."""
+    monkeypatch.setattr(trees, "MERGED_FEATURES", merged)
+    grid = np.arange(2 ** n_bits, dtype=float)
+    X = np.stack([np.repeat(grid, 2), np.tile([0.0, 1.0], len(grid))], axis=1)
+    y = np.random.default_rng(0).normal(size=len(X))
+    m = cs.DecisionTreeRegressor(n_bits=n_bits, input_margin=0.0, fhe_output="score", ckks_params=FAST).fit(X, y)
+    m.compile(X)
+    assert m.program_.merged == bool(merged)
+    np.testing.assert_allclose(m.predict(X, fhe="simulate"), y, atol=1e-9)      # a leaf for each value
+
+
+@pytest.mark.parametrize("merged", [0, 8])
+def test_digits_encrypted(merged, regression_data, monkeypatch):
+    monkeypatch.setattr(trees, "MERGED_FEATURES", merged)
+    Xtr, Xte, ytr, _ = regression_data
+    m = cs.DecisionTreeRegressor(max_depth=2, random_state=0, ckks_params=FAST).fit(Xtr, ytr).compile(Xtr)
+    # the selection, the digits (two products), the two levels of the tree and the values of the leaves
+    assert m.fhe_circuit_.context.depth <= (5 if merged else 6) + 1
+    exe, sim = (m.predict(Xte[:N_EXEC], fhe=mode) for mode in ("execute", "simulate"))
+    np.testing.assert_allclose(exe, sim, rtol=1e-3, atol=1e-2 * np.abs(ytr).max())
 
 
 @pytest.mark.parametrize("cls,kw", [
