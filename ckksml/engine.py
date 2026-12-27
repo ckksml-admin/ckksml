@@ -139,6 +139,11 @@ class EngineCircuit:
                                        scale_bits=None, slots=self.plan.ring_size // 2, rotations=[], bootstrap=None,
                                        describe=self.describe, activate=lambda: None)
 
+    @property
+    def samples_per_group(self) -> int:
+        """Samples that the ciphertexts of one group hold when they are full: here one in each coefficient."""
+        return self.plan.ring_size
+
     def keygen(self, force: bool = False):
         """Create the secret key. There are no other keys."""
         if force or not self.lib.has_keys:
@@ -151,7 +156,7 @@ class EngineCircuit:
     def describe(self) -> dict[str, Any]:
         return {"backend": NAME, "backend_version": self.version, "ring_dim": self.plan.ring_size,
                 "log2_Q": self.plan.modulus_bits, "score_error_bound": self.plan.error,
-                "program_depth": 0, **self.program.describe()}
+                "program_depth": 0, "samples_per_group": self.samples_per_group, **self.program.describe()}
 
     def run(self, X: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
         """Scores of samples already clipped to the range, computed on ciphertexts, and the time of each step."""

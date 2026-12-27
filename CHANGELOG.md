@@ -12,6 +12,9 @@
   products of ciphertexts, on every backend.
 - Polynomials take fewer products of ciphertexts on Lattigo, SEAL and ckksml-engine: 5 instead of 6 for a sign stage of
   degree 9, 7 instead of 9 for degree 16. Some degrees, such as 7, also take one level less.
+- `model.fhe_circuit_.samples_per_group`, also in `describe()` and `fhe_plan()`, tells how many samples fit in one group
+  of ciphertexts. The server repeats its work for each further group, so requests of that size have the lowest cost per
+  sample.
 - `CKKSML_NUM_THREADS` set inside Python now limits Lattigo on Linux too.
 - SEAL no longer stops with "result ciphertext is transparent" when a weight of a polynomial is about half a unit in the
   last place, which happened with `SplineTransformer`.

@@ -147,6 +147,10 @@ def _sk_names(cls):
     return names
 
 
+def _samples_per_group(program, slots: int) -> int:
+    return program.layout(slots, n_samples=slots + 1).per_group
+
+
 class CKKSCircuit:
     """What ``compile`` returns: the crypto context and the compiled program (``model.fhe_circuit_``)."""
 
@@ -156,11 +160,19 @@ class CKKSCircuit:
         self.op_counts = dict(tracker.ops)
         self.program_depth = tracker.max_depth
 
+    @property
+    def samples_per_group(self) -> int:
+        """Samples that the ciphertexts of one group hold when they are full. A request with up to this many samples is
+        one group, and the server repeats its work for each further group, so the cost per sample is lowest when the
+        groups are full."""
+        return _samples_per_group(self.program, self.context.slots)
+
     def keygen(self, force: bool = False):
         return self.context.keygen(force=force)
 
     def describe(self) -> dict[str, Any]:
         d = dict(self.context.describe())
+        d["samples_per_group"] = self.samples_per_group
         d["program_depth"] = self.program_depth
         d["op_counts_per_group"] = self.op_counts
         d.update(self.program.describe())
@@ -175,13 +187,14 @@ class FHEPlan:
 
     ``rows`` holds one dict per backend: ``backend``, ``installed``, ``used`` (the backend ``compile`` chose),
     ``fits`` (None when the backend is not installed), and when it fits ``depth``, ``ring_dim``, ``slots``,
-    ``scale_bits``, ``rotations`` and ``key_bytes`` (memory of the evaluation keys, None when the library does
-    not tell it before generating them), and ``bootstraps`` (per group of samples) when the model bootstraps there;
+    ``samples_per_group`` (samples that one group of ciphertexts holds when it is full), ``scale_bits``,
+    ``rotations`` and ``key_bytes`` (memory of the evaluation keys, None when the library does not tell it before
+    generating them), and ``bootstraps`` (per group of samples) when the model bootstraps there;
     otherwise ``reason``. Printing the plan shows a table.
     """
 
     _COLUMNS = (("backend", "backend"), ("fits", "fits"), ("depth", "depth"), ("ring_dim", "ring"),
-                ("slots", "slots"), ("rotations", "rotations"), ("key_bytes", "keys"))
+                ("slots", "slots"), ("samples_per_group", "samples"), ("rotations", "rotations"), ("key_bytes", "keys"))
 
     def __init__(self, rows: list[dict[str, Any]]):
         self.rows = rows
@@ -682,8 +695,8 @@ class BaseCKKSEstimator(BaseEstimator):
         """What each CKKS backend would need to run this compiled model, without generating keys.
 
         For every installed backend the model is laid out as ``compile`` would do it there: the plan gives the
-        multiplicative depth, the ring dimension, the slots (samples per ciphertext for most models), the rotation
-        keys and the memory of the evaluation keys, or the reason the backend cannot run the model (SEAL, for
+        multiplicative depth, the ring dimension, the slots, the samples that a full group of ciphertexts holds, the
+        rotation keys and the memory of the evaluation keys, or the reason the backend cannot run the model (SEAL, for
         example, has no ring large enough for deep models). It helps to choose ``CKKSParams(backend=...)``; it
         builds a context per backend, which takes a moment for large rings. The experimental ckksml-engine is
         listed only when the model was compiled for it.
@@ -703,13 +716,15 @@ class BaseCKKSEstimator(BaseEstimator):
                 rows.append({**row, "fits": None})
                 continue
             try:
-                ctx = (self.fhe_circuit_ if name == used
-                       else self._build_circuit(self.program_, replace(params, backend=name))).context
+                circuit = (self.fhe_circuit_ if name == used
+                           else self._build_circuit(self.program_, replace(params, backend=name)))
+                ctx = circuit.context
             except (ImportError, ValueError, RuntimeError, MemoryError) as exc:
                 rows.append({**row, "fits": False, "reason": str(exc).split("; ")[0]})
                 continue
             rows.append({**row, "fits": True, "depth": ctx.depth, "ring_dim": ctx.ring_dim, "slots": ctx.slots,
-                         "scale_bits": ctx.scale_bits, "rotations": len(ctx.rotations),
+                         "samples_per_group": circuit.samples_per_group, "scale_bits": ctx.scale_bits,
+                         "rotations": len(ctx.rotations),
                          "key_bytes": ctx.lib.estimate_key_bytes(len(ctx.rotations)),
                          **({"bootstraps": ctx.bootstrap["bootstraps_per_group"]} if ctx.bootstrap else {})})
         return FHEPlan(rows)

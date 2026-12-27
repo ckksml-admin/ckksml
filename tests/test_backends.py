@@ -558,3 +558,26 @@ def test_seal_weights_that_almost_encode_to_zero():
         for weights in ([weight, 0.5, weight / 3], [weight, weight, weight], [0.5, weight, weight]):
             out = ctx.decrypt(B.wsum([top, top, lower], weights))[:8]
             np.testing.assert_allclose(out, weights[0] * x + weights[1] * x + weights[2] * x * x, atol=1e-5)
+
+
+@pytest.mark.parametrize("name", ["logistic", "tree", "network", "svm", "neighbours"])
+def test_samples_per_group_is_where_a_second_group_starts(name, binary_data):
+    from ckksml.sklearn import SVC, DecisionTreeClassifier, KNeighborsClassifier, LogisticRegression, MLPClassifier
+
+    model = {"logistic": lambda p: LogisticRegression(ckks_params=p),
+             "tree": lambda p: DecisionTreeClassifier(max_depth=3, ckks_params=p),
+             "network": lambda p: MLPClassifier((8,), max_iter=50, ckks_params=p),
+             "svm": lambda p: SVC(ckks_params=p),
+             "neighbours": lambda p: KNeighborsClassifier(3, ckks_params=p)}[name](CKKSParams())
+    X, _, y, _ = binary_data
+    X, y = X[:60, :6], y[:60]
+    circuit = model.fit(X, y).compile(X).fhe_circuit_
+    most = circuit.samples_per_group
+    assert circuit.describe()["samples_per_group"] == most
+    assert model.fhe_plan()[circuit.context.library.name]["samples_per_group"] == most
+    if not circuit.context.depth:        # the instruction of ckksml-engine for scores: one sample in each coefficient
+        assert most == circuit.context.ring_dim
+        return
+    layout = circuit.program.layout
+    assert layout(circuit.context.slots, most).n_groups == 1
+    assert layout(circuit.context.slots, most + 1).n_groups == 2

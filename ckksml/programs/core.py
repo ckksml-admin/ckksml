@@ -79,7 +79,10 @@ class InputBox:
 
 # ==============================================================================================
 class Layout:
+    """How the samples of a request are divided into groups of ciphertexts, and placed in their slots."""
+
     n_groups: int
+    per_group: int       # samples that a group holds, at most
 
     def n_inputs(self, group: int) -> int:
         raise NotImplementedError
@@ -209,7 +212,7 @@ class BlockLayout(Layout):
 
     def __init__(self, program, slots: int, n_samples: int, max_samples: int = None):
         self.program, self.slots = program, slots
-        self.S = min(next_pow2(n_samples), max_samples or slots)
+        self.per_group = self.S = min(next_pow2(n_samples), max_samples or slots)
         self.blocks_per_ct = slots // self.S
         self.n_groups = max(1, -(-n_samples // self.S))
         self._consts = None

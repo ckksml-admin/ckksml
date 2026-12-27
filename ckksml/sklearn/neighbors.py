@@ -47,6 +47,7 @@ class KNNLayout(Layout):
         else:
             self.queries_per_ct = 1
             self.n_chunks = P // slots
+        self.per_group = self.queries_per_ct
         self.n_groups = max(1, -(-n_samples // self.queries_per_ct))
         self._consts = None
 
