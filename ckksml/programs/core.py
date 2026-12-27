@@ -336,6 +336,26 @@ class CKKSProgram:
             _warn_clipped(X, Xc)
         return Xc
 
+    def layout(self, slots: int, n_samples: int) -> Layout:
+        raise NotImplementedError
+
+    def forward(self, B, inputs: list, layout: Layout, group: int) -> list:
+        raise NotImplementedError
+
+    def describe(self) -> dict:
+        return {}
+
+
+def labels_of(program, classes, idx) -> np.ndarray:
+    """The labels of the class numbers that a program predicts. -1 stands for ``program.outlier_label``, which is not
+    one of the classes."""
+    idx = np.asarray(idx)
+    if (idx >= 0).all():
+        return np.asarray(classes)[idx]
+    y = np.asarray(classes)[np.maximum(idx, 0)]
+    y[idx < 0] = program.outlier_label
+    return y
+
 
 def _warn_clipped(X: np.ndarray, Xc: np.ndarray) -> None:
     changed = Xc != X
@@ -358,15 +378,6 @@ class Binarizer:
 
     def __call__(self, X: np.ndarray) -> np.ndarray:
         return (np.asarray(X, dtype=np.float64) > self.threshold).astype(np.float64)
-
-    def layout(self, slots: int, n_samples: int) -> Layout:
-        raise NotImplementedError
-
-    def forward(self, B, inputs: list, layout: Layout, group: int) -> list:
-        raise NotImplementedError
-
-    def describe(self) -> dict:
-        return {}
 
 
 class OneHot:

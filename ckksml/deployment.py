@@ -47,6 +47,7 @@ from .ckks.context import refreshing
 from .ckks.libraries import get_library
 from .ckks.params import CKKSParams
 from .common.utils import to_numpy_2d
+from .programs.core import labels_of
 
 MAGIC = b"CKKSML1\n"
 
@@ -267,7 +268,7 @@ class FHEModelClient:
         idx = self.program.postprocess_predict(self.deserialize_decrypt(serialized_result))
         if getattr(self.program, "returns_labels", False):   # multi-output models return labels directly
             return idx
-        return np.asarray(self.classes)[idx] if self.classes is not None else idx
+        return labels_of(self.program, self.classes, idx) if self.classes is not None else idx
 
     def predict_proba(self, serialized_result: bytes) -> np.ndarray:
         """Decrypt the server's result and return the probabilities, as the model's ``predict_proba``."""

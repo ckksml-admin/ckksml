@@ -43,6 +43,7 @@ from .ckks.params import CKKSParams
 from .common.exceptions import NotCompiledError
 from .common.fhe_mode import FheMode
 from .common.utils import to_numpy_2d
+from .programs.core import labels_of
 
 _ALL_MODELS = []
 
@@ -841,7 +842,7 @@ class CKKSClassifierMixin(ClassifierMixin):
         if fhe == FheMode.DISABLE:
             return self.sklearn_model_.predict(self._clear_input(X))
         idx = self.program_.postprocess_predict(self._raw_predict(X, fhe))
-        return self.classes_[idx]
+        return labels_of(self.program_, self.classes_, idx)
 
     @available_if(_wrapped_has("predict_proba"))
     @_feature_names_hook("check")

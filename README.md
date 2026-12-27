@@ -305,7 +305,8 @@ client.predict(response);                             // ["setosa"]
 The server is the same `FHEModelServer`, and [examples/web_client](examples/web_client) is a complete page. Linear models
 with scores suit a page best: with 30 features, a request has less than 10 KB and takes a few milliseconds to encrypt, with
 no evaluation keys. A forest of 10 trees on the same data sends about 160 MB of keys once and 1 MB for each request, as with
-the Python client. Models with several outputs and pipelines with fitted steps on the client are refused with the reason.
+the Python client. In a pipeline, the page also runs the encoders, imputers and scalers that prepare the samples on the
+client. Only a step that it cannot reproduce, such as a function written in Python, is refused, with the reason.
 The page is trusted: a server that changes its code can read the samples, so host it where the users trust it.
 
 ## Batching and performance

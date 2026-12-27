@@ -28,7 +28,6 @@ from sklearn import neighbors as sk_nb
 
 from ..base import BaseCKKSEstimator, CKKSClassifierMixin, CKKSRegressorMixin
 from ..ckks.approx import SignApprox
-from ..common.fhe_mode import FheMode
 from ..common.utils import next_pow2
 from ..programs.core import CKKSProgram, InputBox, Layout
 from ..programs.linear import _softmax, build_linear_program
@@ -472,8 +471,11 @@ def _radius_program(est, X, task):
     if task == "classification" and getattr(sk, "outlier_label_", None) is not None:
         lab = np.atleast_1d(sk.outlier_label_)[0]
         hits = np.flatnonzero(np.asarray(sk.classes_) == lab)
-        outlier = int(hits[0]) if hits.size else -1    # -1: label outside classes_, set by predict
-    return PostProgram(prog, _RadiusPost(task, len(C), offset, outlier))
+        outlier = int(hits[0]) if hits.size else -1    # -1: label outside classes_
+    compiled = PostProgram(prog, _RadiusPost(task, len(C), offset, outlier))
+    if outlier == -1:
+        compiled.outlier_label = lab
+    return compiled
 
 
 class RadiusNeighborsClassifier(CKKSClassifierMixin, BaseCKKSEstimator):
@@ -485,16 +487,6 @@ class RadiusNeighborsClassifier(CKKSClassifierMixin, BaseCKKSEstimator):
 
     def _make_program(self, X):
         return _radius_program(self, X, "classification")
-
-    def predict(self, X, fhe="disable"):
-        if FheMode.validate(fhe) == FheMode.DISABLE:
-            return super().predict(X, fhe)
-        self.check_model_is_fitted()
-        idx = np.asarray(self.program_.postprocess_predict(self._raw_predict(X, fhe)))
-        y = np.asarray(self.classes_)[np.maximum(idx, 0)].copy()
-        if (idx < 0).any():                      # outlier label outside the classes (scikit-learn returns it)
-            y[idx < 0] = np.atleast_1d(self.sklearn_model_.outlier_label_)[0]
-        return y
 
 
 class RadiusNeighborsRegressor(CKKSRegressorMixin, BaseCKKSEstimator):

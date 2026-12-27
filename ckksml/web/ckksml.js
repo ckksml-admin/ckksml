@@ -63,6 +63,8 @@ function rint(x) {
 }
 
 const nextPower = (n) => 2 ** Math.ceil(Math.log2(n));
+/** A missing value (null, undefined or an empty text) is NaN, as in Python, and not 0. */
+const number = (x) => (x === null || x === undefined || x === "" ? NaN : Number(x));
 const sum = (row) => row.reduce((a, b) => a + b, 0);
 const argmax = (row) => row.reduce((best, x, i) => (x > row[best] ? i : best), 0);
 const sigmoid = (x) => 0.5 * (1 + Math.tanh(0.5 * x));
@@ -98,15 +100,158 @@ const PROBABILITIES = {
     softmax(row.length === 2 ? [(row[0] - row[1]) / 2, (row[1] - row[0]) / 2] : row.map((x) => x / (row.length - 1))),
   clip: (row) => (row.length === 1 ? both(Math.min(Math.max(row[0], 0), 1)) : shares(row)),
   votes: (row) => shares(row.map(rint), 1),
+  uniform_shares: (row) => (row.some((x) => x > 0) ? shares(row) : row.map(() => 1 / row.length)),
   bounded: (row) => row.map((x) => Math.min(Math.max(x, 0), 1)),
 };
 
+const FUNCTIONS = {
+  identity: (x) => x,
+  abs: Math.abs,
+  exp: Math.exp,
+  expm1: Math.expm1,
+  log: Math.log,
+  log10: Math.log10,
+  log1p: Math.log1p,
+  log2: Math.log2,
+  sqrt: Math.sqrt,
+  square: (x) => x * x,
+};
+
+/** The probability that a calibrator of scikit-learn gives to a score. */
+function calibrate(c, x) {
+  if (c.x === undefined) return 1 / (1 + Math.exp(c.slope * x + c.shift));
+  const next = c.x.findIndex((v) => v >= x);
+  if (next === 0) return c.y[0];
+  if (next < 0) return c.y[c.y.length - 1];
+  const part = (x - c.x[next - 1]) / (c.x[next] - c.x[next - 1]);
+  return c.y[next - 1] + part * (c.y[next] - c.y[next - 1]);
+}
+
+/** Probabilities of one sample, from the name of a rule or from the combination of several. */
+function probabilities(rule, row) {
+  if (typeof rule === "string") return PROBABILITIES[rule](row);
+  switch (rule.rule) {
+    case "average": {
+      const parts = rule.parts.map((p) => probabilities(p.proba, row.slice(...p.columns)));
+      const total = sum(rule.weights);
+      return parts[0].map((_, k) => sum(parts.map((p, i) => rule.weights[i] * p[k])) / total);
+    }
+    case "calibrated": {
+      const folds = rule.folds.map(({ columns, positions, calibrators }) => {
+        const scores = row.slice(...columns);
+        const p = new Array(rule.classes).fill(0);
+        positions.slice(0, scores.length).forEach((k, i) => {
+          p[k + Number(rule.classes === 2)] = calibrate(calibrators[i], scores[i]);
+        });
+        if (rule.classes === 2) return both(p[1]);
+        const total = sum(p);
+        return p.map((x) => (total === 0 ? 1 / p.length : x / total));
+      });
+      return folds[0].map((_, k) => sum(folds.map((p) => p[k])) / folds.length);
+    }
+    case "outputs":
+      return rule.parts.map((p) => probabilities(p.proba, row.slice(...p.columns)));
+    case "chain":
+      return reorder(rule.order, row.map(sigmoid));
+    case "neighbours": {
+      const votes = row.map((x) => Math.max(rint(x), 0));
+      if (sum(votes) > 0) return shares(votes, 1);
+      if (rule.outlier === null) throw new Error("a sample has no neighbours within the radius");
+      return votes.map((_, k) => Number(k === rule.outlier));
+    }
+    default:
+      throw new Error(`unknown rule ${rule.rule}`);
+  }
+}
+
+/** The values of a chain of models, in the order of the outputs. */
+function reorder(order, row) {
+  const out = new Array(row.length);
+  order.forEach((k, i) => (out[k] = row[i]));
+  return out;
+}
+
+const fromScores = (row) => (row.length === 1 ? Number(row[0] > 0) : argmax(row));
+
 /** Prediction of one sample from its decrypted values: the number of a class, a value, or several. */
 function decide(rule, row) {
-  if (rule.rule === "class") {
-    const scale = 10 ** (rule.digits ?? 0);
-    const x = rule.digits === undefined ? row : row.map((v) => rint(v * scale) / scale);
-    return rule.threshold === null ? argmax(x) : Number(x[0] > rule.threshold);
+  switch (rule.rule) {
+    case "class": {
+      const scale = 10 ** (rule.digits ?? 0);
+      const kept = rule.columns ? row.slice(...rule.columns) : row;
+      const x = rule.digits === undefined ? kept : kept.map((v) => rint(v * scale) / scale);
+      if (rule.threshold !== null) return Number(x[0] > rule.threshold);
+      return rule.last ? x.lastIndexOf(Math.max(...x)) : argmax(x);
+    }
+    case "most_likely":
+      return argmax(probabilities(rule.proba, row));
+    case "votes": {
+      const votes = new Array(rule.classes).fill(0);
+      rule.columns.forEach((c, i) => (votes[fromScores(row.slice(...c))] += rule.weights[i]));
+      return argmax(votes);
+    }
+    case "confidence": {
+      if (rule.classes === 2) return Number(row[0] > 0);
+      const [votes, trust] = [0, 0].map(() => new Array(rule.classes).fill(0));
+      let pair = 0;
+      for (let i = 0; i < rule.classes; i++) {
+        for (let j = i + 1; j < rule.classes; j++, pair++) {
+          trust[i] -= row[pair];
+          trust[j] += row[pair];
+          votes[row[pair] > 0 ? j : i]++;
+        }
+      }
+      return argmax(votes.map((v, k) => v + trust[k] / (3 * (Math.abs(trust[k]) + 1))));
+    }
+    case "threshold": {
+      const { proba, positive, threshold } = rule;
+      const score = proba ? probabilities(proba, row)[positive] : positive === 0 ? -row[0] : row[0];
+      return score >= threshold ? positive : 1 - positive;
+    }
+    case "nearest":
+      return argmax(rule.codes.map((code) => -sum(code.map((c, k) => (row[k] - c) ** 2))));
+    case "outputs":
+      return rule.parts.map((p) => p.classes[fromScores(row.slice(...p.columns))]);
+    case "chain":
+      return reorder(rule.order, row.map((x) => Number(x > 0)));
+    case "neighbours": {
+      const votes = row.map(rint);
+      if (sum(votes) !== 0) return argmax(votes);
+      if (rule.outlier === null) throw new Error("a sample has no neighbours within the radius");
+      return rule.outlier < 0 ? row.length : rule.outlier;
+    }
+    case "mean": {
+      const count = rint(row[row.length - 1]);
+      const y = rule.offset.map((shift, k) => (count === 0 ? NaN : row[k] / count + shift));
+      return y.length === 1 ? y[0] : y;
+    }
+    case "closest": {
+      if (!rule.tree) {
+        const nearest = argmax(row.map((x) => -x));
+        return rule.labels ? rule.labels[nearest] : nearest;
+      }
+      let node = rule.tree[0];
+      while (node[0] !== null) node = rule.tree[row[node[0]] <= row[node[1]] ? node[0] : node[1]];
+      return node[2];
+    }
+    case "inlier": {
+      let score = row[0];
+      if (rule.depth !== undefined) score = rule.depth === 0 ? -0.5 : -(2 ** (-score / rule.depth));
+      return (rule.strict ? score > rule.threshold : score >= rule.threshold) ? 1 : -1;
+    }
+    case "density": {
+      const x = rule.mean === null ? row[0] : row[0] + rule.mean * rint(row[row.length - 1]);
+      if (!rule.count) return Math.log(Math.max(x, rule.floor)) + rule.log_norm;
+      return Math.log(Math.max(rint(x), 0)) + rule.log_norm;
+    }
+    case "leaves":
+      return rule.leaves.flatMap((leaves, tree) => leaves.map((leaf) => Number(rint(row[tree]) === leaf)));
+    case "inverse": {
+      const y = [decide(rule.of, row)].flat();
+      const f = FUNCTIONS[rule.function] ?? ((x, k) => x * rule.scale[k] + rule.shift[k]);
+      const out = y.map((x, k) => f(x, k));
+      return out.length === 1 ? out[0] : out;
+    }
   }
   if (rule.rule === "one_vs_one") {
     const votes = new Array(rule.classes).fill(0);
@@ -363,24 +508,24 @@ export class ModelClient {
     return rows;
   }
 
-  /** The predictions, as the model's `predict`. */
+  /** The predictions, as the model's `predict`: one for each sample, or an array when there are several outputs. */
   predict(answer) {
     const { predict, classes } = this.#settings;
     const y = this.decrypt(answer).map((row) => decide(predict, row));
     return classes ? y.map((k) => classes[k]) : y;
   }
 
-  /** The probabilities of the classes, as the model's `predict_proba`. */
+  /** The probabilities of the classes, as the model's `predict_proba`; for several outputs, a list for each sample. */
   predictProba(answer) {
-    const rule = PROBABILITIES[this.#settings.proba];
-    if (!rule) throw new Error("this model gives no probabilities");
-    return this.decrypt(answer).map(rule);
+    const { proba } = this.#settings;
+    if (proba === null) throw new Error("this model gives no probabilities");
+    return this.decrypt(answer).map((row) => probabilities(proba, row));
   }
 
   /** Checks the samples, applies the client steps and clips to the ranges of the model. */
   #prepare(samples) {
     const { steps, lower, upper, clip, warn } = this.#settings.inputs;
-    let rows = Array.from(samples, (row) => Array.from(row, Number));
+    let rows = Array.from(samples, (row) => Array.from(row, number));
     for (const step of steps) rows = rows.map((row) => transform(step, row));
     if (rows.length === 0) throw new Error("there are no samples");
     for (const row of rows) {
@@ -412,16 +557,46 @@ export class ModelClient {
   }
 }
 
+/** Position of a value among categories, where null is a missing value; -1 for another value. */
+const position = (categories, x) => categories.findIndex((c) => (c === null ? Number.isNaN(x) : c === x));
+
+const oneAt = (k, length) => Array.from({ length }, (_, i) => Number(i === k));
+
 function transform(step, row) {
-  if (step.step === "binarize") return row.map((x) => Number(x > step.threshold));
-  if (step.step === "one_hot") {
-    if (row.length !== step.categories.length) {
-      throw new Error(`Expected ${step.categories.length} features, got ${row.length}`);
+  const width = (step.categories ?? step.values ?? step.factor)?.length ?? row.length;
+  if (row.length !== width) throw new Error(`Expected ${width} features, got ${row.length}`);
+  switch (step.step) {
+    case "binarize":
+      return row.map((x) => Number(x > step.threshold));
+    case "one_hot":
+      return row.flatMap((x, f) => oneAt(Math.min(Math.max(rint(x), 0), step.categories[f] - 1), step.categories[f]));
+    case "one_hot_values":
+      return row.flatMap((x, f) => {
+        const k = position(step.categories[f], x);
+        if (k < 0 && step.known_only) throw new Error(`Found unknown category ${x} in feature ${f}`);
+        return oneAt(k, step.categories[f].length).filter((_, i) => i !== step.dropped[f]);
+      });
+    case "lookup":
+      return row.flatMap((x, f) => {
+        const k = position(step.categories[f], x);
+        if (k < 0 && step.other === null) throw new Error(`Found unknown category ${x} in feature ${f}`);
+        return (k < 0 ? step.other[f] : step.values[f][k]).map((v) => v ?? NaN);
+      });
+    case "impute": {
+      const missing = step.missing === null ? Number.isNaN : (x) => x === step.missing;
+      // a feature without a value had only missing values in the training, and is left out
+      return row.flatMap((x, f) => (step.values[f] === null ? [] : missing(x) ? step.values[f] : x));
     }
-    return row.flatMap((x, f) => {
-      const k = Math.min(Math.max(rint(x), 0), step.categories[f] - 1);
-      return Array.from({ length: step.categories[f] }, (_, i) => Number(i === k));
-    });
+    case "scale":
+      return row.map((x, f) => x * step.factor[f] + step.shift[f]);
+    case "function":
+      return row.map((x) => FUNCTIONS[step.function](x));
+    case "columns":
+      return step.parts.flatMap(({ columns, steps }) => {
+        if (columns.some((f) => f >= row.length)) throw new Error(`the samples have only ${row.length} features`);
+        return steps.reduce((part, s) => transform(s, part), columns.map((f) => row[f]));
+      });
+    default:
+      throw new Error(`unknown step ${step.step}`);
   }
-  throw new Error(`unknown step ${step.step}`);
 }

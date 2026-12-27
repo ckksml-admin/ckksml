@@ -12,7 +12,10 @@ second one.
   as a whole and runs at the same time the operations that do not depend on one another. It is experimental, has had
   no external review, and is never chosen by default.
 - `ckksml.web.save_web_client` writes the client of a model as a web page: keys, encryption and decryption run in the
-  browser, on ckksml-engine compiled to WebAssembly, and the server is the usual `FHEModelServer`.
+  browser, on ckksml-engine compiled to WebAssembly, and the server is the usual `FHEModelServer`. It covers every model,
+  and the encoders, imputers and scalers of a pipeline that run on the client.
+- `FHEModelClient.predict` returns the `outlier_label` of `RadiusNeighborsClassifier` when it is not one of the classes.
+  Before, it returned the last class.
 - Trees on quantized inputs compare the bits by groups, joined two by two: one level less and about half of the
   products of ciphertexts, on every backend.
 - Polynomials take fewer products of ciphertexts on Lattigo, SEAL and ckksml-engine: 5 instead of 6 for a sign stage of

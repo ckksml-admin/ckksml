@@ -118,8 +118,9 @@ class PostProgram:
 
     def client_view(self):
         view = PostProgram(self.inner.client_view(), self.post)
-        if "returns_labels" in self.__dict__:
-            view.returns_labels = self.returns_labels
+        for name in ("returns_labels", "outlier_label"):
+            if name in self.__dict__:
+                setattr(view, name, getattr(self, name))
         return view
 
     def describe(self):
@@ -596,6 +597,8 @@ class ChainProgram:
     z_c = w_c.[x, y_0, ..., y_{c-1}] + b_c and y_c = step(z_c / R_c), where R_c bounds |z_c| over the
     clipping box and y in [0, 1] (interval arithmetic). The decision values z_c are returned; the client
     reads the labels (z_c > 0) and the probabilities (sigmoid of z_c for logistic links)."""
+
+    clip_is_exact = False
 
     def __init__(self, box, clip, links, approx, order):
         from ..programs.core import CKKSProgram
