@@ -10,7 +10,7 @@ authors:
     given-names: Bryan Kano
   - family-names: Terada
     given-names: Routo
-version: 0.1.0rc2
+version: 0.1.0
 date-released: 2026-12-26
 license: BSD-3-Clause
 repository-code: "https://github.com/enkando/ckksml"

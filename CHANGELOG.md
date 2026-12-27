@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (2026-12-26)
+
+First release. It has everything in the notes of the two release candidates below, and the following changes since the
+second one.
 
 - `CKKSParams(backend="ckksml-engine")` runs every model on
   [ckksml-engine](https://github.com/enkando/ckksml-engine), the CKKS engine made for ckksml. Linear models with
