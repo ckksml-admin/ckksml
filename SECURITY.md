@@ -42,6 +42,9 @@ possible, a script that reproduces the problem. You will get an answer within 14
   derived from the calibration data and stays in the server's files.
 - **ckksml-engine is experimental.** This optional backend is our own implementation of CKKS and has had no external
   review. ckksml never chooses it by itself. Do not use it to protect real data.
+- **Web client (`ckksml.web`).** The secret key and the samples stay in the page, but the page is code that a server
+  sends. Whoever serves it can change it to read the samples, so users have to trust the host of the page, which can
+  be another one than the server of the model. The browser gives no guarantee of constant-time arithmetic.
 - **No side-channel hardening** beyond what the CKKS libraries provide.
 
 ## Supported versions

@@ -203,7 +203,15 @@ jobs:
           rustup toolchain install stable --profile minimal && rustup default stable
           python -m pip install --upgrade pip
           pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[${{ matrix.extras }}]"
-          pip install git+https://github.com/enkando/ckksml-engine
+          git clone --depth 1 https://github.com/enkando/ckksml-engine "$RUNNER_TEMP/engine"
+          if [ "$RUNNER_OS" = Linux ]; then       # with its client for web browsers, for tests/test_web.py
+            rustup target add wasm32-unknown-unknown
+            cd "$RUNNER_TEMP/engine"
+            cargo install --locked --version "$(cargo pkgid wasm-bindgen | sed 's/.*[@#]//')" wasm-bindgen-cli
+            bash ci/build_web.sh
+            cd -
+          fi
+          pip install "$RUNNER_TEMP/engine"
           pip freeze
       - name: Tests
         shell: bash
