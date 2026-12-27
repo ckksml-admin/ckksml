@@ -58,7 +58,7 @@ class EngineLibrary(CKKSLibrary):
 
     def load(self):
         module = package()
-        if not hasattr(module.ckks.Context, "unpack"):
+        if not hasattr(module.ckks.Context, "key_bytes"):
             raise ImportError("this version of ckksml needs a newer ckksml-engine: "
                               "pip install --force-reinstall git+https://github.com/enkando/ckksml-engine")
         threads = os.environ.get("CKKSML_NUM_THREADS")
@@ -166,27 +166,36 @@ class EngineContext(LibraryContext):
 
     # ------------------------------------------------------------------ keys
     def estimate_key_bytes(self, n_rotations: int) -> int:
-        return (1 + int(n_rotations)) * self.engine.bytes_per_key * 2 * 64 // 50   # both halves, in 64-bit words
+        depths = list(self.rotation_depths.values())
+        levels = [self.depth - d for d in depths] if len(depths) == n_rotations else [self.depth] * int(n_rotations)
+        stored = self.engine.key_bytes() + sum(map(self.engine.key_bytes, levels))
+        return stored * 2 * 64 // 50                                           # both halves, in 64-bit words
 
     def keygen(self, rotations: Sequence[int], packed_inputs: int = 1) -> None:
         """``packed_inputs``: also create the keys that separate this number of vectors (``encrypt_packed``)."""
-        steps = sorted({*self._steps(rotations), *self.unpacking_steps(packed_inputs)})
+        steps = self.key_steps(rotations, packed_inputs)
         self.secret_key = self.engine.secret_key()
         self.public_key = True                          # encryption uses the secret key; there is no public one
         self.evaluation_keys = self.engine.evaluation_keys(self.secret_key, steps)
 
-    # ------------------------------------------------------------------ multiparty keys (ckksml/multiparty.py)
-    def _steps(self, rotations: Sequence[int]) -> list[int]:
-        return sorted({int(r) % self.slots for r in rotations} - {0})
+    def key_steps(self, rotations: Sequence[int], packed_inputs: int = 1) -> list[tuple[int, int]]:
+        """The rotations of the model and of ``unpack``, each with the highest level where it happens: its key has
+        only the primes of that level."""
+        levels = {int(r) % self.slots: self.depth - self.rotation_depths.get(int(r) % self.slots, 0)
+                  for r in rotations}
+        levels |= dict.fromkeys(self.unpacking_steps(packed_inputs), self.depth)
+        levels.pop(0, None)
+        return sorted(levels.items())
 
+    # ------------------------------------------------------------------ multiparty keys (ckksml/multiparty.py)
     def mp_party_round1(self, seed: bytes, rotations: Sequence[int]) -> bytes:
         """Sample this party's share of the secret key; its first message to the server."""
-        self.party, message = package().ckks.Party.new(self.engine, bytes(seed), self._steps(rotations))
+        self.party, message = package().ckks.Party.new(self.engine, bytes(seed), self.key_steps(rotations))
         return message
 
     def mp_server_round1(self, seed: bytes, rotations: Sequence[int], messages: Sequence[bytes]) -> bytes:
         """Aggregate the parties' first messages (in party order); the answer to send to every party."""
-        self.coordinator, answer = package().ckks.Coordinator.new(self.engine, bytes(seed), self._steps(rotations),
+        self.coordinator, answer = package().ckks.Coordinator.new(self.engine, bytes(seed), self.key_steps(rotations),
                                                                   [bytes(m) for m in messages])
         return answer
 
@@ -275,10 +284,11 @@ class EngineContext(LibraryContext):
         return self.engine.load_ciphertext(bytes(data))
 
     def key_sizes(self) -> dict[str, int]:
-        one, rotations = self.engine.bytes_per_key, len(self.evaluation_keys.steps())
-        out = {"relin_key_bytes": one, "public_key_bytes": 0, "eval_keys_bytes": (1 + rotations) * one}
+        products = self.engine.key_bytes()
+        rotations = sum(self.engine.key_bytes(level) for _, level in self.evaluation_keys.steps())
+        out = {"relin_key_bytes": products, "public_key_bytes": 0, "eval_keys_bytes": products + rotations}
         if rotations:
-            out["rotation_keys_bytes"] = rotations * one
+            out["rotation_keys_bytes"] = rotations
         return out
 
 
@@ -329,6 +339,8 @@ class EngineBackend(Backend):
         """Start a new program."""
         self.program = package().ckks.Program(self.engine)
         self._lowered: dict = {}     # (id of a value, level) -> the value, and the same one at that level
+        keys = self.ctx.evaluation_keys
+        self._key_levels = {} if keys is None else dict(keys.steps())
 
     def _at(self, ct, level: int):
         """``ct`` at a level, computed once however many products take it there."""
@@ -484,4 +496,6 @@ class EngineBackend(Backend):
             return a
         self.rotations.add(k)
         self.ops["rotate"] += 1
-        return self.program.rotate(self._value(a), k)
+        a = self._value(a)
+        # the key has the level that the depth analysis found; a value can only be higher when it consumed less
+        return self.program.rotate(self._at(a, min(a.level, self._key_levels.get(k, a.level))), k)

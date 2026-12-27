@@ -410,7 +410,7 @@ def client_description(model) -> dict:
                     "slots": lib.slots, "security": lib.security or 0}
         together = _packed_inputs(lib, program, lib.slots)      # the keys to separate them travel with the others
         layout = _layout(final, lib.slots)
-        rotations = sorted({*lib._steps(context.rotations), *lib.unpacking_steps(together)})
+        rotations = lib.key_steps(context.rotations, together)
         if final is not program and program.fmap is not None and layout["kind"] in ("auto", "sample"):
             raise ValueError("this pipeline cannot run in a web page yet")
     classes = getattr(model.sklearn_model_, "classes_", None)
@@ -418,7 +418,7 @@ def client_description(model) -> dict:
     if predict.get("outlier") == -1:                    # a label that is not one of the classes goes after them
         classes.append(np.asarray(final.outlier_label).tolist())
     return {"format": FORMAT, "model": type(model).__name__, "backend": context.library.name,
-            "backend_version": context.library.version(), "engine": settings, "rotations": [int(r) for r in rotations],
+            "backend_version": context.library.version(), "engine": settings, "rotations": [list(r) for r in rotations],
             "inputs": {"steps": steps, "lower": _values(box.lo), "upper": _values(box.hi), "clip": bool(clip),
                        "warn": not program.clip_is_exact},
             "layout": layout, "predict": predict, "proba": proba,

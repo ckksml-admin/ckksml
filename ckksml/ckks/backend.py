@@ -263,6 +263,8 @@ class DepthTracker(Backend):
         self.technique = technique
         self.table = None if generic else (table if table is not None else technique)
         self.max_depth = 0
+        #: the levels consumed before the first rotation by each number of slots
+        self.rotation_depths: dict[int, int] = {}
 
     def _d(self, x) -> int:
         return x.depth if isinstance(x, Tracked) else 0
@@ -333,6 +335,7 @@ class DepthTracker(Backend):
         k = int(k) % self.slots
         if k:
             self.rotations.add(k)
+            self.rotation_depths[k] = min(self._d(a), self.rotation_depths.get(k, self._d(a)))
         self.ops["rotate"] += 1
         return self._out(self._d(a), self.bound_of(a))
 

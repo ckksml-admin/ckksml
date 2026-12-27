@@ -439,7 +439,8 @@ export class ModelClient {
     const { engine, rotations, backend } = this.#settings;
     this.#keys ??= pack(
       { kind: "evaluation_keys", rotations: rotations.length > 0, bootstrapping: false, backend },
-      [engine.kind === "linear" ? new Uint8Array() : this.#engine.evaluationKeys(Uint32Array.from(rotations))],
+      [engine.kind === "linear" ? new Uint8Array() : this.#engine.evaluationKeys(
+        Uint32Array.from(rotations, ([slots]) => slots), Uint32Array.from(rotations, ([, level]) => level))],
     );
     return this.#keys;
   }

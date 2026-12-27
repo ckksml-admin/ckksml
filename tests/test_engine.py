@@ -225,3 +225,45 @@ def test_the_client_of_an_insecure_model_is_warned(tmp_path):
     FHEModelDev(str(tmp_path), cs.LogisticRegression(ckks_params=FAST).fit(X, y).compile(X)).save()
     with pytest.warns(UserWarning, match="does not protect the data"):
         FHEModelClient(str(tmp_path))
+
+
+@pytest.mark.parametrize("model", [
+    cs.DecisionTreeClassifier(max_depth=3, random_state=0), cs.RandomForestRegressor(5, max_depth=2, random_state=0),
+    cs.SVC(kernel="rbf"), cs.SVC(kernel="poly", degree=2), cs.MLPClassifier((4,), max_iter=300, random_state=0),
+    cs.KNeighborsClassifier(n_neighbors=1)], ids=lambda m: type(m).__name__)
+def test_rotation_keys_have_the_level_where_they_are_used(model, monkeypatch):
+    """Small keys are enough for every number of samples, and no value has to come down to the level of its key."""
+    X, y = _data(load_iris)
+    if isinstance(model, cs.KNeighborsClassifier):
+        X, y = X[::10], y[::10]
+    m = model.set_params(ckks_params=FAST).fit(X, y).compile(X)
+    context = m.fhe_circuit_.context
+    if not context.rotations:
+        pytest.skip("this model does not rotate")
+    m.keygen()
+    steps = dict(context.lib.evaluation_keys.steps())
+    assert set(steps) == set(context.rotations) and min(steps.values()) < context.depth
+    assert context.lib.key_sizes()["eval_keys_bytes"] == pytest.approx(len(context.lib.save_evaluation_keys()[0]), abs=2000)
+    backend = type(context.lib.evaluator())
+    rotate, higher = backend.rotate, []
+
+    def watched(self, a, k):
+        a = self._value(a)
+        higher.append(a.level - steps.get(k % self.slots, a.level))
+        return rotate(self, a, k)
+
+    monkeypatch.setattr(backend, "rotate", watched)
+    for n in (1, 2, 3, 7, 15):
+        encrypted, clear = (getattr(m, "decision_function", m.predict)(X[:n], fhe=mode) for mode in ("execute", "simulate"))
+        np.testing.assert_allclose(encrypted, clear, atol=1e-3)
+    assert higher and max(higher) <= 0
+
+
+def test_a_value_above_the_level_of_its_key_comes_down():
+    context = CKKSContext(CKKSParams.insecure_test(ring_dim=1 << 12, backend="ckksml-engine"), 4, rotations=[3])
+    context.lib.rotation_depths = {3: 2}
+    x = np.linspace(-1, 1, context.slots)
+    ciphertext, backend = context.encrypt(x), context.evaluator()
+    [out] = backend.ready([backend.rotate(ciphertext, 3)])
+    assert dict(context.lib.evaluation_keys.steps()) == {3: context.depth - 2} and out.level == context.depth - 2
+    np.testing.assert_allclose(context.decrypt(out), np.roll(x, -3), atol=1e-6)

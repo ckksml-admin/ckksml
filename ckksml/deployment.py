@@ -101,7 +101,9 @@ def _backend_of(meta: dict) -> str:
 
 
 def _load_context(meta: dict, data: bytes):
-    return get_library(_backend_of(meta)).load_context(data, int(meta["slots"]))
+    lib = get_library(_backend_of(meta)).load_context(data, int(meta["slots"]))
+    lib.rotation_depths = {int(k): int(depth) for k, depth in meta.get("rotation_depths", [])}
+    return lib
 
 
 def _check_backend(header: dict, expected: str, what: str) -> None:
@@ -142,6 +144,8 @@ class FHEModelDev:
         meta = {"model": type(m).__name__, "slots": ctx.slots, "rotations": list(ctx.rotations),
                 "params": ctx.describe(), "library": "ckksml", "backend": ctx.library.name,
                 "backend_version": ctx.library.version()}
+        if ctx.lib.rotation_depths:
+            meta["rotation_depths"] = [[int(k), int(d)] for k, d in sorted(ctx.lib.rotation_depths.items())]
         classes = getattr(m.sklearn_model_, "classes_", None)
         self.path_dir.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(self.path_dir / "server.zip", "w", zipfile.ZIP_DEFLATED) as z:

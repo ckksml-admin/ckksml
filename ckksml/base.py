@@ -672,7 +672,13 @@ class BaseCKKSEstimator(BaseEstimator):
         self._trace(program, final)
         if final.max_depth != probe.max_depth:
             raise RuntimeError("program depth depends on the slot count; this is a bug in the program")
-        ctx.rotations = sorted(final.rotations | program.extra_rotations(ctx.slots))
+        extra = program.extra_rotations(ctx.slots)
+        ctx.rotations = sorted(final.rotations | extra)
+        depths = getattr(final, "rotation_depths", {})           # not with bootstrapping, which gives levels back
+        if extra and depths:
+            # other numbers of samples rotate by other steps, but no earlier in the program
+            depths = dict.fromkeys(ctx.rotations, min(depths.values()))
+        ctx.lib.rotation_depths = depths
         self.program_ = program
         return CKKSCircuit(ctx, program, final)
 

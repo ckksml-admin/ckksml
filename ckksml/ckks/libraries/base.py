@@ -15,7 +15,7 @@ of a deployment use the library the model was compiled with.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -112,6 +112,9 @@ class LibraryContext:
     separate_rotation_keys: bool = True
     #: whether many input vectors can travel in one ciphertext (``encrypt_packed`` and ``unpack``)
     packs_inputs: bool = False
+    #: levels that the model consumes before it first rotates by each number of slots, when known: a library can then
+    #: make smaller keys
+    rotation_depths: Mapping[int, int] = {}
     #: the library's key objects once generated or loaded
     public_key = None
     secret_key = None
