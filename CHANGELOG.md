@@ -16,8 +16,10 @@ second one.
   and the encoders, imputers and scalers of a pipeline that run on the client.
 - `FHEModelClient.predict` returns the `outlier_label` of `RadiusNeighborsClassifier` when it is not one of the classes.
   Before, it returned the last class.
-- Trees on quantized inputs compare the bits by groups, joined two by two: one level less and about half of the
-  products of ciphertexts, on every backend.
+- Trees on quantized inputs compare two bits at a time, on every backend. The client also sends the product of the bits of
+  each pair, so a comparison needs two or three levels less, and 3 products of ciphertexts for 6 bits. A tree of depth 3
+  answers in a third of the time on ckksml-engine, with a smaller error. The client encrypts 9 vectors for each feature
+  instead of 6.
 - Polynomials take fewer products of ciphertexts on Lattigo, SEAL and ckksml-engine: 5 instead of 6 for a sign stage of
   degree 9, 7 instead of 9 for degree 16. Some degrees, such as 7, also take one level less.
 - `model.fhe_circuit_.samples_per_group`, also in `describe()` and `fhe_plan()`, tells how many samples fit in one group
@@ -32,12 +34,9 @@ second one.
   than with one ciphertext for each vector, and a model without rotations needs a few more evaluation keys.
   `FHEModelClient(..., pack_inputs=False)` encrypts each vector by itself. Predictions with `fhe="execute"` do not use
   this.
-- Trees on quantized inputs compare two bits at a time. The client also sends the product of the bits of each pair, so the
-  server needs one to two levels less, 7 instead of 9 for a tree of depth 3, and less than half of the products of
-  ciphertexts. The error is smaller, and the client encrypts 9 vectors for each feature instead of 6.
 - With ckksml-engine, the key of each rotation has only the primes of the level where the model rotates. The evaluation
-  keys of a decision tree of depth 5 take 73 MB of memory instead of 360 MB, those of an RBF support vector machine 47 MB
-  instead of 385 MB, and those of nearest neighbours on 150 samples 2.9 GB instead of 14.3 GB.
+  keys of a decision tree of depth 5 take 67 MiB of memory instead of 385 MiB, those of an RBF support vector machine 47 MiB
+  instead of 385 MiB, and those of nearest neighbours on 150 samples 2.9 GiB instead of 14.3 GiB.
 - `CKKSML_NUM_THREADS` set inside Python now limits Lattigo on Linux too.
 - SEAL no longer stops with "result ciphertext is transparent" when a weight of a polynomial is about half a unit in the
   last place, which happened with `SplineTransformer`.
