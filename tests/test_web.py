@@ -12,6 +12,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
 import ckksml.sklearn as cs
+from ckksml.ckks import available_backends
 from ckksml.deployment import FHEModelDev, FHEModelServer
 from ckksml.web import ENGINE_FILES, client_description, save_web_client
 
@@ -147,8 +148,10 @@ def test_the_description_holds_no_part_of_the_model():
 @pytest.mark.filterwarnings("ignore")
 def test_other_models_are_refused_with_a_reason():
     X, y = _data()
-    with pytest.raises(ValueError, match="ckksml-engine"):
-        client_description(cs.LogisticRegression(ckks_params=FAST).fit(X, y).compile(X))
+    for backend in set(available_backends()) - {"ckksml-engine"}:
+        with pytest.raises(ValueError, match="ckksml-engine"):
+            params = {**ENGINE, "backend": backend}
+            client_description(cs.LogisticRegression(ckks_params=params).fit(X, y).compile(X))
     several = cs.OneVsRestClassifier(LogisticRegression(), ckks_params=ENGINE)
     with pytest.raises(ValueError, match="web page"):
         client_description(several.fit(X, y).compile(X))
