@@ -34,6 +34,8 @@ class WholeModel:
     """A linear program as the instruction runs it, for ``ckksml.deployment``: one request holds every sample. The
     clear steps (clipping, labels, probabilities) are those of the program."""
 
+    n_groups = 1
+
     def __init__(self, program):
         self.program = program
 

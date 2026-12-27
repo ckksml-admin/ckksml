@@ -195,7 +195,7 @@ def test_results_can_be_used_again_and_older_values_cannot():
 def test_an_older_engine_is_refused_with_advice(monkeypatch):
     from ckksml.ckks.libraries import engine
 
-    monkeypatch.delattr(engine.package().ckks, "Program")
+    monkeypatch.setattr(engine.package().ckks, "Context", object)
     with pytest.raises(ImportError, match="newer ckksml-engine"):
         engine.EngineLibrary().load()
 

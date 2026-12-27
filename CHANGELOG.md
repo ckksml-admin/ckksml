@@ -23,6 +23,11 @@ second one.
 - Linear models with `fhe_output="score"` send several samples in each ciphertext for requests of medium size too, not only
   when one ciphertext holds them all. With 30 features and 256 samples, a request sends 0.5 MB instead of 7.9 MB and takes
   about a fifth of the time. Client and server need the same version of ckksml for this.
+- With ckksml-engine, `FHEModelClient` and the web client put many input vectors in one ciphertext, and the server
+  separates them. The request for one sample goes from 203 MB to 1.1 MB for a forest of 10 trees, and from 141 MB to
+  4.7 MB for a logistic regression with encrypted labels. The server takes longer, 1.9 s instead of 0.8 s for that forest on
+  8 threads, and a model without rotations needs a few more evaluation keys. `FHEModelClient(..., pack_inputs=False)`
+  encrypts each vector by itself. Predictions with `fhe="execute"` do not use this.
 - `CKKSML_NUM_THREADS` set inside Python now limits Lattigo on Linux too.
 - SEAL no longer stops with "result ciphertext is transparent" when a weight of a polynomial is about half a unit in the
   last place, which happened with `SplineTransformer`.

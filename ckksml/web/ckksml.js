@@ -131,7 +131,14 @@ function decide(rule, row) {
 /** Where the samples of a request go: `groups` of `perGroup` samples, `pack` and `read` for one group. */
 function arrange(layout, slots, n, center) {
   const features = center.length;
-  const grid = (perGroup, pack, read) => ({ perGroup, groups: Math.max(1, Math.ceil(n / perGroup)), pack, read });
+  // the vectors may repeat their first `period` values in all the slots
+  const grid = (perGroup, pack, read, period = slots) => ({
+    perGroup,
+    groups: Math.max(1, Math.ceil(n / perGroup)),
+    pack,
+    read,
+    period,
+  });
   const first = (vectors, count, step = 1) =>
     Array.from({ length: count }, (_, s) => vectors.map((v) => v[s * step]));
 
@@ -145,6 +152,7 @@ function arrange(layout, slots, n, center) {
           return v;
         }),
       (vectors, count) => first(vectors, count),
+      Math.min(nextPower(n), slots),
     );
   const bySample = () => {
     const block = nextPower(features);
@@ -197,6 +205,7 @@ function arrange(layout, slots, n, center) {
         },
         (vectors, count) =>
           trees ? readTrees(trees, vectors, count, size, slots / size) : first(vectors, count),
+        size,
       );
     }
     default:
@@ -301,12 +310,31 @@ export class ModelClient {
     }
     const layout = this.#layout(rows.length);
     const [blobs, sizes] = [[], []];
+    let packed = false;
     for (let g = 0; g < layout.groups; g++) {
       const vectors = layout.pack(rows.slice(g * layout.perGroup, (g + 1) * layout.perGroup));
-      sizes.push(vectors.length);
-      for (const v of vectors) blobs.push(this.#engine.encrypt(this.#full(v)));
+      packed = vectors.length > 1;
+      const encrypted = packed
+        ? this.#together(vectors, layout.period)
+        : [this.#engine.encrypt(this.#full(vectors[0]))];
+      sizes.push(encrypted.length);
+      blobs.push(...encrypted);
     }
-    return pack({ ...header, group_sizes: sizes }, blobs);
+    return pack({ ...header, group_sizes: sizes, packed }, blobs);
+  }
+
+  /** Encrypts vectors that may repeat their first `period` values, in as few ciphertexts as possible. */
+  #together(vectors, period) {
+    const all = this.#engine.slots;
+    const size = Math.max(period, all / nextPower(vectors.length));
+    const values = new Float64Array(size * vectors.length);
+    vectors.forEach((v, k) => {
+      const start = v.subarray(0, period);
+      for (let at = 0; at < size; at += period) values.set(start, k * size + at);
+    });
+    const bytes = this.#engine.encryptPacked(values, size);
+    const each = bytes.length / Math.ceil((vectors.length * size) / all);
+    return Array.from({ length: bytes.length / each }, (_, i) => bytes.subarray(i * each, (i + 1) * each));
   }
 
   /** The decrypted outputs of the model, one row for each sample. */

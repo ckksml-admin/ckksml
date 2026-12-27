@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import engine
+from ..deployment import _packed_inputs
 from ..programs.core import Binarizer, OneHot
 from ..programs.kernel import KernelProgram
 from ..programs.linear import LinearProgram
@@ -178,7 +179,9 @@ def client_description(model) -> dict:
         settings = {"kind": "vectors", "ring_dim": lib.ring_dim, "depth": lib.depth, "scale_bits": lib.scale_bits,
                     "first_mod_bits": lib.first_mod_bits, "special_primes": list(lib.special_primes),
                     "slots": lib.slots, "security": lib.security or 0}
-        layout, rotations = _layout(final, lib.slots), lib._steps(context.rotations)
+        together = _packed_inputs(lib, program, lib.slots)      # the keys to separate them travel with the others
+        layout = _layout(final, lib.slots)
+        rotations = sorted({*lib._steps(context.rotations), *lib.unpacking_steps(together)})
         if final is not program and program.fmap is not None and layout["kind"] in ("auto", "sample"):
             raise ValueError("this pipeline cannot run in a web page yet")
     classes = getattr(model.sklearn_model_, "classes_", None)

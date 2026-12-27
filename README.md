@@ -277,6 +277,10 @@ The client archive holds the crypto context, the input range, the packing layout
 post-processing, but no weights, thresholds or leaf values. Ciphertexts and keys travel in a length-prefixed
 binary format, so neither side deserializes executable objects received from the other.
 
+With `backend="ckksml-engine"`, one ciphertext brings many input vectors, which the server separates before it runs the
+model. The request of a forest of 10 trees has 1.1 MB instead of 203 MB, and the server takes about one second more.
+`FHEModelClient(..., pack_inputs=False)` turns this off, for few requests or a fast network.
+
 ### In a web page
 
 A model compiled with `backend="ckksml-engine"` can have its client in the browser, without Python. The engine has no
@@ -300,7 +304,7 @@ client.predict(response);                             // ["setosa"]
 
 The server is the same `FHEModelServer`, and [examples/web_client](examples/web_client) is a complete page. Linear models
 with scores suit a page best: with 30 features, a request has less than 10 KB and takes a few milliseconds to encrypt, with
-no evaluation keys. A forest of 10 trees on the same data sends about 160 MB of keys once and 120 MB for each request, as with
+no evaluation keys. A forest of 10 trees on the same data sends about 160 MB of keys once and 1 MB for each request, as with
 the Python client. Models with several outputs and pipelines with fitted steps on the client are refused with the reason.
 The page is trusted: a server that changes its code can read the samples, so host it where the users trust it.
 

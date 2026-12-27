@@ -110,6 +110,13 @@ def _check_backend(header: dict, expected: str, what: str) -> None:
                          "the client and the server must use the same backend")
 
 
+def _packed_inputs(lib, program, slots: int) -> int:
+    """The most input vectors that a client puts in one ciphertext; 1 when it encrypts each one by itself."""
+    if not getattr(lib, "packs_inputs", False):
+        return 1
+    return max(program.layout(slots, n_samples=n).n_inputs(0) for n in program.trace_counts(slots))
+
+
 # ----------------------------------------------------------------------------- developer
 class FHEModelDev:
     """Model owner: writes the artifacts of a compiled model.
@@ -162,9 +169,14 @@ class FHEModelClient:
     ``path_dir`` holds the ``client.zip`` written by ``FHEModelDev``; it must come from the trusted
     model owner. With ``key_dir``, the keys are stored there and reused by later clients; the secret
     key file is readable by its owner only.
+
+    On the ckksml-engine backend, one ciphertext brings many input vectors, and the server separates them. This makes
+    the requests of trees, support vector machines and encrypted labels tens of times smaller, takes the server a few
+    milliseconds for each vector, and may need more evaluation keys. ``pack_inputs=False`` encrypts each vector by
+    itself, for a client that sends few requests or has a fast network.
     """
 
-    def __init__(self, path_dir: str, key_dir: str | None = None):
+    def __init__(self, path_dir: str, key_dir: str | None = None, pack_inputs: bool = True):
         with zipfile.ZipFile(Path(path_dir) / "client.zip") as z:
             context = z.read("crypto_context.bin")
             spec = pickle.loads(z.read("client.pkl"))
@@ -177,6 +189,7 @@ class FHEModelClient:
         self.program, self.classes = spec["program"], spec["classes"]
         self.slots = int(self.meta["slots"])
         self.key_dir = Path(key_dir) if key_dir else None
+        self.pack_inputs = pack_inputs
         self.keys = None
 
     @property
@@ -193,13 +206,18 @@ class FHEModelClient:
             self.lib.load_keys((self.key_dir / "public_key.bin").read_bytes(), sk_path.read_bytes())
             self.keys = (self.lib.public_key, self.lib.secret_key)
             self._eval_keys = (self.key_dir / "evaluation_keys.bin").read_bytes()
+            self._packed_inputs = int(_unpack(self._eval_keys)[0].get("packed_inputs", 1))
             return
-        self.lib.keygen(self.meta["rotations"])
+        self._packed_inputs = _packed_inputs(self.lib, self.program, self.slots) if self.pack_inputs else 1
+        if self._packed_inputs > 1:
+            self.lib.keygen(self.meta["rotations"], self._packed_inputs)
+        else:
+            self.lib.keygen(self.meta["rotations"])
         self.keys = (self.lib.public_key, self.lib.secret_key)
         blobs = self.lib.save_evaluation_keys()
         self._eval_keys = _pack({"kind": "evaluation_keys", "rotations": bool(self.meta["rotations"]),
                                  "bootstrapping": "bootstrapping" in self.meta.get("params", {}),
-                                 "backend": self.backend}, blobs)
+                                 "packed_inputs": self._packed_inputs, "backend": self.backend}, blobs)
         if self.key_dir is not None:
             self.key_dir.mkdir(parents=True, exist_ok=True)
             _write_private(self.key_dir / "secret_key.bin", self.lib.save_secret_key())
@@ -217,11 +235,16 @@ class FHEModelClient:
         X = self.program.preprocess(to_numpy_2d(X))
         layout = self.program.layout(self.slots, n_samples=len(X))
         blobs, sizes = [], []
+        packed = self.pack_inputs and 1 < layout.n_inputs(0) <= self._packed_inputs
         for vecs in layout.pack(X):
-            sizes.append(len(vecs))
-            for v in vecs:
-                blobs.append(self.lib.save_ciphertext(self.lib.encrypt(np.ascontiguousarray(v, dtype=np.float64))))
-        return _pack({"kind": "input", "n": len(X), "group_sizes": sizes, "backend": self.backend}, blobs)
+            if packed:
+                cts = self.lib.encrypt_packed(vecs, layout.period)
+            else:
+                cts = [self.lib.encrypt(np.ascontiguousarray(v, dtype=np.float64)) for v in vecs]
+            sizes.append(len(cts))
+            blobs += [self.lib.save_ciphertext(ct) for ct in cts]
+        return _pack({"kind": "input", "n": len(X), "group_sizes": sizes, "packed": packed, "backend": self.backend},
+                     blobs)
 
     def deserialize_decrypt(self, serialized_result: bytes) -> np.ndarray:
         """Raw FHE outputs (before the clear post-processing), shape (n, n_outputs)."""
@@ -320,15 +343,23 @@ class FHEModelServer:
             raise ValueError("Malformed encrypted-input payload")
         n = int(header["n"])
         layout = self.program.layout(self.slots, n_samples=n)
+        packed = header.get("packed", False)
+        if packed and not self.lib.packs_inputs or len(sizes) != layout.n_groups:
+            raise ValueError("Input does not match the model's packing layout")
         backend = refreshing(self.lib.evaluator(), get_library(self.backend), self._params(),
                              self.meta.get("params", {}).get("bootstrapping"))
         out_blobs: list[bytes] = []
         out_sizes = []
         k = 0
         for g, size in enumerate(header["group_sizes"]):
-            if size != layout.n_inputs(g):
+            if not packed and size != layout.n_inputs(g):
                 raise ValueError("Input does not match the model's packing layout")
             cts = [self.lib.load_ciphertext(b) for b in blobs[k:k + size]]
+            if packed:
+                try:
+                    cts = self.lib.unpack(cts, layout.period, layout.n_inputs(g))
+                except RuntimeError as exc:         # another number of ciphertexts, or keys without these rotations
+                    raise ValueError(f"Input does not match the model's packing layout: {exc}") from exc
             k += size
             outs = backend.ready(self.program.forward(backend, cts, layout, g))
             out_sizes.append(len(outs))

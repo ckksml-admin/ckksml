@@ -99,6 +99,12 @@ class Layout:
     def unpack(self, outs_per_group: list[list[np.ndarray]], n: int) -> np.ndarray:
         raise NotImplementedError
 
+    @property
+    def period(self) -> int:
+        """A power of two: the input vectors may repeat their first ``period`` values in all the slots. It depends on
+        the number of samples only, since the server sees it."""
+        return self.slots
+
     # Several data owners in one request (ckksml/multiparty.py) need to know which sample each slot belongs to.
     def input_owner(self, group: int) -> np.ndarray:
         """Index (in the whole batch) of the sample whose values each slot of the group's input vectors holds;
@@ -123,6 +129,11 @@ class FeatureMajorLayout(Layout):
         self.per_group = slots
         self.n_groups = max(1, -(-n_samples // slots))
         self.fill = np.zeros(n_features) if fill is None else np.asarray(fill, dtype=np.float64)
+        self._period = min(next_pow2(n_samples), slots)     # slots without a sample may hold any one of them
+
+    @property
+    def period(self):
+        return self._period
 
     def n_inputs(self, group):
         return self.n_features
@@ -226,6 +237,10 @@ class BlockLayout(Layout):
 
     def server_constants(self):
         raise NotImplementedError
+
+    @property
+    def period(self):
+        return self.S
 
     def n_inputs(self, group):
         return len(self.program.box.lo)

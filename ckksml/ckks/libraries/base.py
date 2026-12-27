@@ -110,6 +110,8 @@ class LibraryContext:
     slots: int
     #: whether ``save_evaluation_keys`` gives the rotation keys apart from the relinearization key
     separate_rotation_keys: bool = True
+    #: whether many input vectors can travel in one ciphertext (``encrypt_packed`` and ``unpack``)
+    packs_inputs: bool = False
     #: the library's key objects once generated or loaded
     public_key = None
     secret_key = None

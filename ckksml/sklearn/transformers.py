@@ -437,6 +437,10 @@ class PipeLayout:
         self.inner, self.raw, self.n_raw = inner_layout, raw_layout, n_raw
         self.n_groups = inner_layout.n_groups
 
+    @property
+    def period(self):
+        return self.raw.period
+
     def n_inputs(self, group):
         return self.n_raw
 

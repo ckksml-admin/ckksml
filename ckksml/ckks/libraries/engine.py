@@ -20,6 +20,7 @@ from functools import lru_cache
 
 import numpy as np
 
+from ...common.utils import next_pow2
 from ..backend import Backend, _is_const, _scalar_of
 from ..params import CKKSParams
 from ._cache import PlaintextCache
@@ -57,7 +58,7 @@ class EngineLibrary(CKKSLibrary):
 
     def load(self):
         module = package()
-        if not hasattr(module.ckks, "Program"):
+        if not hasattr(module.ckks.Context, "unpack"):
             raise ImportError("this version of ckksml needs a newer ckksml-engine: "
                               "pip install --force-reinstall git+https://github.com/enkando/ckksml-engine")
         threads = os.environ.get("CKKSML_NUM_THREADS")
@@ -138,6 +139,7 @@ class EngineLibrary(CKKSLibrary):
 
 class EngineContext(LibraryContext):
     separate_rotation_keys = False
+    packs_inputs = True
 
     def __init__(self, library: EngineLibrary, ring_dim: int, depth: int, scale_bits: int, first_mod_bits: int,
                  special_primes: Sequence[int], slots: int, security: int | None):
@@ -166,8 +168,9 @@ class EngineContext(LibraryContext):
     def estimate_key_bytes(self, n_rotations: int) -> int:
         return (1 + int(n_rotations)) * self.engine.bytes_per_key * 2 * 64 // 50   # both halves, in 64-bit words
 
-    def keygen(self, rotations: Sequence[int]) -> None:
-        steps = self._steps(rotations)
+    def keygen(self, rotations: Sequence[int], packed_inputs: int = 1) -> None:
+        """``packed_inputs``: also create the keys that separate this number of vectors (``encrypt_packed``)."""
+        steps = sorted({*self._steps(rotations), *self.unpacking_steps(packed_inputs)})
         self.secret_key = self.engine.secret_key()
         self.public_key = True                          # encryption uses the secret key; there is no public one
         self.evaluation_keys = self.engine.evaluation_keys(self.secret_key, steps)
@@ -213,6 +216,26 @@ class EngineContext(LibraryContext):
         if self.party is not None:
             return self.party.encrypt(self.engine, self.full(vec))
         return self.engine.encrypt(self.secret_key, self.full(vec))
+
+    def _packed_period(self, period: int, count: int) -> int:
+        """The values of each vector when ``count`` of them, which repeat ``period`` values, travel together. Longer
+        than needed when there is room, so that the rotations do not depend on the number of samples."""
+        return max(int(period), self.full_slots // next_pow2(count))
+
+    def unpacking_steps(self, count: int) -> list[int]:
+        """The rotations that separate up to ``count`` vectors, for any number of samples."""
+        return self.engine.unpacking_steps(self._packed_period(1, count), count)
+
+    def encrypt_packed(self, vectors: Sequence[np.ndarray], period: int) -> list:
+        """Encrypt vectors that may repeat their first ``period`` values, in as few ciphertexts as possible."""
+        size = self._packed_period(period, len(vectors))
+        return self.engine.encrypt_packed(self.secret_key,
+                                          np.stack([np.resize(np.asarray(v, dtype=np.float64)[:period], size)
+                                                    for v in vectors]))
+
+    def unpack(self, cts: Sequence, period: int, count: int) -> list:
+        """One ciphertext for each of the ``count`` vectors of ``encrypt_packed`` (server side)."""
+        return self.engine.unpack(self.evaluation_keys, list(cts), self._packed_period(period, count), count)
 
     def decrypt(self, ct, length: int | None = None) -> np.ndarray:
         out = (self.engine.decrypt(self.secret_key, ct) if self.party is None else
