@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (2026-12-26)
+## 0.1.0 (2026-12-27)
 
 First release. It has everything in the notes of the two release candidates below, and the following changes since the
 second one.

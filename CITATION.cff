@@ -11,7 +11,7 @@ authors:
   - family-names: Terada
     given-names: Routo
 version: 0.1.0
-date-released: 2026-12-26
+date-released: 2026-12-27
 license: BSD-3-Clause
 repository-code: "https://github.com/enkando/ckksml"
 url: "https://ckksml.org"

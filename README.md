@@ -279,7 +279,9 @@ binary format, so neither side deserializes executable objects received from the
 
 ### In a web page
 
-A model compiled with `backend="ckksml-engine"` can have its client in the browser, without Python:
+A model compiled with `backend="ckksml-engine"` can have its client in the browser, without Python. The engine has no
+published package yet: build it from [its repository](https://github.com/enkando/ckksml-engine), after `ci/build_web.sh`,
+which compiles the part for the browser.
 
 ```python
 from ckksml.web import save_web_client
