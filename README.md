@@ -229,10 +229,10 @@ vector machine, a decision tree, a random forest, a small neural network and an 
 the server than with the other three backends, on the x86-64 and ARM machines where we timed them.
 
 **It is experimental.** The cryptography has had no external review, so do not protect real data with it. ckksml never
-chooses it by itself. It has no published package yet: with [Rust](https://rustup.rs) installed,
+chooses it by itself.
 
 ```bash
-pip install ckksml git+https://github.com/enkando/ckksml-engine
+pip install ckksml ckksml-engine
 ```
 
 ```python
@@ -283,9 +283,8 @@ model. The request of a forest of 10 trees has 1.1 MB instead of 203 MB, and the
 
 ### In a web page
 
-A model compiled with `backend="ckksml-engine"` can have its client in the browser, without Python. The engine has no
-published package yet: build it from [its repository](https://github.com/enkando/ckksml-engine), after `ci/build_web.sh`,
-which compiles the part for the browser.
+A model compiled with `backend="ckksml-engine"` can have its client in the browser, without Python. The
+`ckksml-engine` package brings the part for the browser.
 
 ```python
 from ckksml.web import save_web_client

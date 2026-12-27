@@ -42,7 +42,7 @@ def package():
         return importlib.import_module("ckksml_engine")
     except ImportError as exc:
         raise ImportError(f"backend={NAME!r} needs the ckksml-engine package, which is experimental: "
-                          "pip install git+https://github.com/enkando/ckksml-engine") from exc
+                          "pip install ckksml-engine") from exc
 
 
 @lru_cache(maxsize=256)
@@ -60,7 +60,7 @@ class EngineLibrary(CKKSLibrary):
         module = package()
         if not hasattr(module.ckks.Context, "key_bytes"):
             raise ImportError("this version of ckksml needs a newer ckksml-engine: "
-                              "pip install --force-reinstall git+https://github.com/enkando/ckksml-engine")
+                              "pip install --upgrade ckksml-engine")
         threads = os.environ.get("CKKSML_NUM_THREADS")
         if threads:
             module.ckks.set_threads(int(threads))
