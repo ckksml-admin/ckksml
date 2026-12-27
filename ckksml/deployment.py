@@ -47,7 +47,7 @@ from .ckks.context import refreshing
 from .ckks.libraries import get_library
 from .ckks.params import CKKSParams
 from .common.utils import to_numpy_2d
-from .programs.core import labels_of
+from .programs.core import inputs_read, labels_of
 
 MAGIC = b"CKKSML1\n"
 
@@ -299,6 +299,7 @@ class FHEModelServer:
         # one request at a time: the CKKS library holds one client's evaluation keys, and a request that loaded
         # other keys while this one runs would compute with the wrong ones
         self._lock = threading.RLock()
+        self._reads: dict = {}
 
     @property
     def cc(self):
@@ -336,6 +337,15 @@ class FHEModelServer:
         with self._lock:
             return self._run(serialized_encrypted_data, serialized_evaluation_keys)
 
+    def _inputs_read(self, layout, n: int, group: int) -> list[bool]:
+        """Which input vectors the model reads: the server separates only these from the ones that travel together."""
+        key = n, group
+        if key not in self._reads:
+            if len(self._reads) >= 256:
+                self._reads.clear()
+            self._reads[key] = inputs_read(self.program, layout, self.slots, group)
+        return self._reads[key]
+
     def _run(self, serialized_encrypted_data: bytes, serialized_evaluation_keys: bytes) -> bytes:
         self._load_evaluation_keys(serialized_evaluation_keys)
         header, blobs = _unpack(serialized_encrypted_data)
@@ -362,7 +372,7 @@ class FHEModelServer:
             cts = [self.lib.load_ciphertext(b) for b in blobs[k:k + size]]
             if packed:
                 try:
-                    cts = self.lib.unpack(cts, layout.period, layout.n_inputs(g))
+                    cts = self.lib.unpack(cts, layout.period, layout.n_inputs(g), self._inputs_read(layout, n, g))
                 except RuntimeError as exc:         # another number of ciphertexts, or keys without these rotations
                     raise ValueError(f"Input does not match the model's packing layout: {exc}") from exc
             k += size

@@ -30,6 +30,7 @@ from collections.abc import Iterator, Sequence
 
 import numpy as np
 
+from ..ckks.backend import DepthTracker, Tracked
 from ..common.utils import next_pow2
 
 
@@ -75,6 +76,31 @@ class InputBox:
         lo = np.where(w >= 0, w * self.lo, w * self.hi).sum() + b
         hi = np.where(w >= 0, w * self.hi, w * self.lo).sum() + b
         return float(lo), float(hi)
+
+
+# ==============================================================================================
+class _Inputs(list):
+    """The inputs of a program, which remember those that it reads."""
+
+    def __init__(self, values):
+        super().__init__(values)
+        self.read = [False] * len(self)
+
+    def __getitem__(self, i):
+        if isinstance(i, slice):
+            return [self[k] for k in range(*i.indices(len(self)))]
+        self.read[i] = True
+        return super().__getitem__(i)
+
+    def __iter__(self):
+        return (self[i] for i in range(len(self)))
+
+
+def inputs_read(program, layout, slots: int, group: int = 0) -> list[bool]:
+    """Whether the program reads each of its input vectors, found by running it without data."""
+    inputs = _Inputs([Tracked(0, 1.0)] * layout.n_inputs(group))
+    program.forward(DepthTracker(slots, generic=True), inputs, layout, group)
+    return inputs.read
 
 
 # ==============================================================================================

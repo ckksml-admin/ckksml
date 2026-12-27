@@ -242,9 +242,11 @@ class EngineContext(LibraryContext):
                                           np.stack([np.resize(np.asarray(v, dtype=np.float64)[:period], size)
                                                     for v in vectors]))
 
-    def unpack(self, cts: Sequence, period: int, count: int) -> list:
-        """One ciphertext for each of the ``count`` vectors of ``encrypt_packed`` (server side)."""
-        return self.engine.unpack(self.evaluation_keys, list(cts), self._packed_period(period, count), count)
+    def unpack(self, cts: Sequence, period: int, count: int, wanted: Sequence[bool] | None = None) -> list:
+        """One ciphertext for each of the ``count`` vectors of ``encrypt_packed`` (server side), or None for those not
+        ``wanted``."""
+        return self.engine.unpack(self.evaluation_keys, list(cts), self._packed_period(period, count), count,
+                                  None if wanted is None else list(wanted))
 
     def decrypt(self, ct, length: int | None = None) -> np.ndarray:
         out = (self.engine.decrypt(self.secret_key, ct) if self.party is None else

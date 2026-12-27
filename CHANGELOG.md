@@ -27,10 +27,14 @@ second one.
   when one ciphertext holds them all. With 30 features and 256 samples, a request sends 0.5 MB instead of 7.9 MB and takes
   about a fifth of the time. Client and server need the same version of ckksml for this.
 - With ckksml-engine, `FHEModelClient` and the web client put many input vectors in one ciphertext, and the server
-  separates them. The request for one sample goes from 203 MB to 1.1 MB for a forest of 10 trees, and from 141 MB to
-  4.7 MB for a logistic regression with encrypted labels. The server takes longer, 1.9 s instead of 0.8 s for that forest on
-  8 threads, and a model without rotations needs a few more evaluation keys. `FHEModelClient(..., pack_inputs=False)`
-  encrypts each vector by itself. Predictions with `fhe="execute"` do not use this.
+  separates those that the model reads. The request for one sample has 1.0 MB instead of 276 MB for a forest of 10 trees
+  with 30 features, and 4.7 MB instead of 141 MB for a logistic regression with encrypted labels. The server takes longer
+  than with one ciphertext for each vector, and a model without rotations needs a few more evaluation keys.
+  `FHEModelClient(..., pack_inputs=False)` encrypts each vector by itself. Predictions with `fhe="execute"` do not use
+  this.
+- Trees on quantized inputs compare two bits at a time. The client also sends the product of the bits of each pair, so the
+  server needs one to two levels less, 7 instead of 9 for a tree of depth 3, and less than half of the products of
+  ciphertexts. The error is smaller, and the client encrypts 9 vectors for each feature instead of 6.
 - With ckksml-engine, the key of each rotation has only the primes of the level where the model rotates. The evaluation
   keys of a decision tree of depth 5 take 73 MB of memory instead of 360 MB, those of an RBF support vector machine 47 MB
   instead of 385 MB, and those of nearest neighbours on 150 samples 2.9 GB instead of 14.3 GB.
