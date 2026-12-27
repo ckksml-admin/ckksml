@@ -36,8 +36,8 @@ encryption parameters, the multiplicative depth and the polynomial approximation
 
 CKKS packs thousands of values into one ciphertext, so one encrypted evaluation processes a whole batch of
 samples at about the cost of one. ckksml is built around that property. On the Lattigo backend, models deeper than
-any ring allows run with bootstrapping, and several data owners who share a key can send their samples in one
-request.
+any ring allows run with bootstrapping. On Lattigo and ckksml-engine, several data owners who share a key can send
+their samples in one request.
 
 ## Try it in Colab
 
@@ -232,7 +232,7 @@ the server than with the other three backends, on the x86-64 and ARM machines wh
 chooses it by itself. It has no published package yet: with [Rust](https://rustup.rs) installed,
 
 ```bash
-pip install git+https://github.com/enkando/ckksml-engine git+https://github.com/enkando/ckksml
+pip install ckksml git+https://github.com/enkando/ckksml-engine
 ```
 
 ```python
