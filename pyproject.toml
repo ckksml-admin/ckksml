@@ -63,6 +63,9 @@ version = { attr = "ckksml.version.__version__" }
 [tool.setuptools.packages.find]
 include = ["ckksml*"]
 
+[tool.setuptools.package-data]
+"ckksml.web" = ["ckksml.js"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["slow: real 128-bit FHE execution (minutes)"]

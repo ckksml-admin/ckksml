@@ -277,6 +277,31 @@ The client archive holds the crypto context, the input range, the packing layout
 post-processing, but no weights, thresholds or leaf values. Ciphertexts and keys travel in a length-prefixed
 binary format, so neither side deserializes executable objects received from the other.
 
+### In a web page
+
+A model compiled with `backend="ckksml-engine"` can have its client in the browser, without Python:
+
+```python
+from ckksml.web import save_web_client
+
+save_web_client(model, "site/client/")      # client.json, ckksml.js and the engine in WebAssembly (360 KB)
+```
+
+```js
+import { ModelClient } from "./client/ckksml.js";
+
+const client = await ModelClient.load();              // a new secret key, which stays in the page
+await post("/keys", client.evaluationKeys());         // once; post() sends bytes and returns the bytes of the answer
+const response = await post("/predict", client.encrypt([[5.1, 3.5, 1.4, 0.2]]));
+client.predict(response);                             // ["setosa"]
+```
+
+The server is the same `FHEModelServer`, and [examples/web_client](examples/web_client) is a complete page. Linear models
+with scores suit a page best: with 30 features, a request has less than 10 KB and takes a few milliseconds to encrypt, with
+no evaluation keys. A forest of 10 trees on the same data sends about 160 MB of keys once and 120 MB for each request, as with
+the Python client. Models with several outputs and pipelines with fitted steps on the client are refused with the reason.
+The page is trusted: a server that changes its code can read the samples, so host it where the users trust it.
+
 ## Batching and performance
 
 The cost of an encrypted request depends on how many ciphertexts it fills, not on how many samples it holds.
@@ -328,8 +353,8 @@ for that reason.
 
 - The server is honest but curious. It follows the protocol and learns nothing from the ciphertexts. ckksml
   does not verify the computation, so a malicious server could return a wrong result.
-- The default parameters target 128-bit security under the HE standard. `security_level="none"` exists only for
-  tests.
+- The default parameters target 128-bit security under the HE standard. [SECURITY.md](SECURITY.md) says what current
+  estimates give. `security_level="none"` exists only for tests.
 - Decrypted results must stay with the client, since CKKS decryptions returned to the server can leak the
   secret key.
 - With several data owners (`ckksml.multiparty`), the server and the owners follow the protocol and the server

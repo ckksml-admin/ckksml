@@ -12,6 +12,11 @@ possible, a script that reproduces the problem. You will get an answer within 14
   Lattigo or SEAL); the server computes on ciphertexts with public evaluation keys only and never holds the
   secret key. The default parameters target 128-bit classical security (HE standard); `security_level="none"`
   is insecure and exists only for tests.
+- **What 128 bits means.** OpenFHE, SEAL and Lattigo follow the tables of the Homomorphic Encryption Security Standard
+  of 2018. In December 2026 the [lattice estimator](https://github.com/malb/lattice-estimator) gives 125 to 127 bits for
+  the largest parameters of these tables with rings up to 2^15, and 128 for a ring of 2^16. For 192 bits it gives 186 to
+  190, and for 256 bits 242 to 249, with rings up to 2^15. ckksml-engine uses slightly stricter limits, set with the
+  estimator. For more margin, compile with `security_level="192_classic"`.
 - **The server is honest but curious.** It is assumed to follow the protocol. A malicious server could return a
   wrong result; ckksml does not verify the computation.
 - **The model is not protected against the client.** The client decrypts model outputs (scores,
@@ -37,6 +42,9 @@ possible, a script that reproduces the problem. You will get an answer within 14
   derived from the calibration data and stays in the server's files.
 - **ckksml-engine is experimental.** This optional backend is our own implementation of CKKS and has had no external
   review. ckksml never chooses it by itself. Do not use it to protect real data.
+- **Web client (`ckksml.web`).** The secret key and the samples stay in the page, but the page is code that a server
+  sends. Whoever serves it can change it to read the samples, so users have to trust the host of the page, which can
+  be another one than the server of the model. The browser gives no guarantee of constant-time arithmetic.
 - **No side-channel hardening** beyond what the CKKS libraries provide.
 
 ## Supported versions
