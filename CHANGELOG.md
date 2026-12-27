@@ -15,6 +15,9 @@
 - `model.fhe_circuit_.samples_per_group`, also in `describe()` and `fhe_plan()`, tells how many samples fit in one group
   of ciphertexts. The server repeats its work for each further group, so requests of that size have the lowest cost per
   sample.
+- Linear models with `fhe_output="score"` send several samples in each ciphertext for requests of medium size too, not only
+  when one ciphertext holds them all. With 30 features and 256 samples, a request sends 0.5 MB instead of 7.9 MB and takes
+  about a fifth of the time. Client and server need the same version of ckksml for this.
 - `CKKSML_NUM_THREADS` set inside Python now limits Lattigo on Linux too.
 - SEAL no longer stops with "result ciphertext is transparent" when a weight of a polynomial is about half a unit in the
   last place, which happened with `SplineTransformer`.

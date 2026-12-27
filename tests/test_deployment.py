@@ -85,3 +85,31 @@ def test_roundtrip_new_programs(make, binary_data, tmp_path):
         view = pickle.loads(z.read("client.pkl"))["program"]
     secrets = {"SVC": ("S", "C", "b"), "GaussianNB": ("U", "A", "W", "c")}.get(type(m).__name__, ())
     assert all(getattr(view, s) is None for s in secrets)
+
+
+@pytest.mark.parametrize("classes", [2, 4])
+def test_client_and_server_choose_the_same_layout(classes, tmp_path):
+    """The layout of a linear model depends on the size of the request, and the client does not have the weights."""
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(300, 20))
+    y = np.argmax(X @ rng.normal(size=(20, classes)), axis=1)
+    model = cs.LogisticRegression().fit(X, y).compile(X)
+    circuit = model.fhe_circuit_
+    if not circuit.context.depth:
+        pytest.skip("the instruction of ckksml-engine arranges the samples on its own")
+    program, slots = circuit.program, circuit.context.slots
+    few = slots // 32                                     # samples of 20 features that one ciphertext holds
+    sizes = (1, few, few + 1, 2 * few, 5 * few, slots, slots + 1)
+    layouts = [program.layout(slots, n) for n in sizes]
+    for n, ours in zip(sizes, layouts):
+        theirs = program.client_view().layout(slots, n)
+        assert (type(ours), ours.n_groups) == (type(theirs), theirs.n_groups), n
+    assert [x.kind for x in layouts[:4]] == ["sample"] * 4 and layouts[3].n_groups == 2
+    assert [(x.kind, x.n_groups) for x in layouts[-2:]] == [("feature", 1), ("feature", 2)]
+
+    FHEModelDev(tmp_path, model).save()
+    client, server = FHEModelClient(tmp_path), FHEModelServer(tmp_path)
+    keys = client.get_serialized_evaluation_keys()
+    many = X[np.arange(2 * few) % len(X)]
+    answer = server.run(client.encrypt_serialize(many), keys)
+    np.testing.assert_array_equal(client.predict(answer), model.predict(many))

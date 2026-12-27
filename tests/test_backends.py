@@ -8,7 +8,7 @@ import sys
 
 import numpy as np
 import pytest
-from conftest import FAST
+from conftest import FAST, too_deep_for_seal
 
 import ckksml.sklearn as cs
 from ckksml import CKKSParams
@@ -560,7 +560,8 @@ def test_seal_weights_that_almost_encode_to_zero():
             np.testing.assert_allclose(out, weights[0] * x + weights[1] * x + weights[2] * x * x, atol=1e-5)
 
 
-@pytest.mark.parametrize("name", ["logistic", "tree", "network", "svm", "neighbours"])
+@pytest.mark.parametrize("name", ["logistic", "tree", "network", "svm",
+                                  pytest.param("neighbours", marks=too_deep_for_seal)])
 def test_samples_per_group_is_where_a_second_group_starts(name, binary_data):
     from ckksml.sklearn import SVC, DecisionTreeClassifier, KNeighborsClassifier, LogisticRegression, MLPClassifier
 

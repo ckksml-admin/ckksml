@@ -203,7 +203,8 @@ class LinearProgram(CKKSProgram):
         return [1, slots + 1] if self._packing() == "auto" else [1]
 
     def layout(self, slots, n_samples):
-        return choose_layout(self._packing(), self.n_features, slots, n_samples, fill=self.box.center)
+        return choose_layout(self._packing(), self.n_features, slots, n_samples, fill=self.box.center,
+                             n_outputs=self.n_out)
 
     def _safe_input(self, k: int) -> float:
         """A value inside the approximation interval of form k (used for unread slots)."""

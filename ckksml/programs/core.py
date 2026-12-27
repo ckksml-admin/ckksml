@@ -256,7 +256,10 @@ class BlockLayout(Layout):
     output_owner = input_owner
 
 
-def choose_layout(packing: str, n_features: int, slots: int, n_samples: int, fill=None) -> Layout:
+def choose_layout(packing: str, n_features: int, slots: int, n_samples: int, fill=None, n_outputs: int = 1) -> Layout:
+    """The layout of a linear form. ``"auto"`` takes the one with less work: a sample-major group is one input that
+    needs log2(block) rotations for each output, and a feature-major group is one input for each feature.
+    The client and the server call this with the same arguments, so they agree without a message."""
     if packing == "feature":
         return FeatureMajorLayout(n_features, slots, n_samples, fill=fill)
     if packing == "sample":
@@ -264,7 +267,11 @@ def choose_layout(packing: str, n_features: int, slots: int, n_samples: int, fil
     if packing != "auto":
         raise ValueError("packing must be 'auto', 'feature' or 'sample'")
     sm = SampleMajorLayout(n_features, slots, n_samples, fill=fill)
-    return sm if sm.n_groups == 1 else FeatureMajorLayout(n_features, slots, n_samples, fill=fill)
+    fm = FeatureMajorLayout(n_features, slots, n_samples, fill=fill)
+    # in units of a ciphertext that is encrypted and sent; a rotation costs about a quarter of one
+    sm_work = sm.n_groups * (1 + n_outputs * (1 + np.log2(sm.block) / 4))
+    fm_work = fm.n_groups * (n_features + n_outputs)
+    return sm if sm.n_groups == 1 or sm_work < fm_work else fm
 
 
 # ==============================================================================================
