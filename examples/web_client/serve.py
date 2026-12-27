@@ -1,7 +1,9 @@
 """A web page that sends encrypted samples to a model: the page encrypts and decrypts, and this server only computes.
 
-    pip install ckksml ckksml-engine
     python serve.py                      # then open http://localhost:8000
+
+It needs ckksml and ckksml-engine. The engine has no published package yet: build it from its repository, after
+`ci/build_web.sh`, which compiles the part for the browser.
 
 The server is Python's own http.server, which is enough for an example and not for production.
 """
