@@ -15,6 +15,9 @@
 - SEAL no longer stops with "result ciphertext is transparent" when a weight of a polynomial is about half a unit in the
   last place, which happened with `SplineTransformer`.
 - The test suite runs an encrypted prediction or transformation of every model, on every backend.
+- Trees with `n_bits`: `fhe="disable"` rounds the inputs to the grid that `fit` trained the model on, as encrypted
+  predictions do. Before, the clear predictions of the XGBoost models could differ from the encrypted ones, because
+  XGBoost puts its thresholds on values of the grid. Models from `from_sklearn_model` still predict as the original.
 - `FHEModelClient` warns when a model was compiled with `security_level="none"`, which is for tests.
 
 ## 0.1.0rc2 (2026-12-26)

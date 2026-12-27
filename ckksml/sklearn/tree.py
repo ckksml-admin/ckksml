@@ -34,14 +34,26 @@ class _TreeBase(BaseCKKSEstimator):
         if self.n_bits is not None:
             q = FeatureQuantizer(InputBox(X, self.input_margin, getattr(self, "input_bounds", None)), self.n_bits)
             X_train = q.dequant(q.quant(X))
-            self.quantizer_ = q
+            self.quantizer_ = self._fit_grid = q
         else:
             X_train = X
-            self.quantizer_ = None
+            self.quantizer_ = self._fit_grid = None
         self.sklearn_model_ = self.sklearn_model_class(**self.get_sklearn_params())
         self.sklearn_model_.fit(X_train, y, **fit_params)
         self._on_fitted(X)
         return self
+
+    def _clear_input(self, X):
+        """X on the grid that ``fit`` trained the model on, as the client rounds it for an encrypted prediction.
+
+        XGBoost puts its thresholds on values of the grid, so a value between two of them can go to another leaf than
+        its rounded one. A model from ``from_sklearn_model`` was not trained on a grid: it reads X as it is."""
+        X = super()._clear_input(X)
+        grid = self.__dict__.get("_fit_grid")
+        if grid is None:
+            return X
+        self._check_n_features(X)
+        return grid.dequant(grid.quant(X))
 
     def _extract(self, X):
         return extract_sklearn(self.sklearn_model_, self._kind, self._task)

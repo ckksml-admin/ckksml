@@ -6,6 +6,7 @@ import xgboost
 from conftest import FAST, SEAL_DEFAULT, too_deep_for_seal
 from sklearn.base import clone
 
+import ckksml.sklearn as cs
 import ckksml.xgboost as cx
 from ckksml.programs.trees import extract_xgboost
 
@@ -66,7 +67,7 @@ def test_disable_equals_xgboost(cls, sk_cls, data, fit_kw, request, regression_d
     m = cls(n_estimators=4, max_depth=3, random_state=0).fit(Xtr, ytr, **fit_kw)
     q = m.quantizer_
     ref = sk_cls(**m.get_sklearn_params()).fit(q.dequant(q.quant(Xtr)), ytr, **fit_kw)
-    np.testing.assert_allclose(m.predict(Xte), ref.predict(Xte), rtol=1e-6)
+    np.testing.assert_allclose(m.predict(Xte), ref.predict(q.dequant(q.quant(Xte))), rtol=1e-6)
 
 
 @pytest.mark.parametrize("output", ["per_tree", "score", "proba", "label"])
@@ -157,3 +158,20 @@ def test_rf_api(binary_data):
     m = cx.XGBRFClassifier.from_sklearn_model(sk, Xtr, n_bits=None, ckks_params=FAST, fhe_output="score")
     assert m.get_params()["n_estimators"] == 3
     assert _agree(m.predict(Xte, fhe="simulate"), sk.predict(m.program_.preprocess(Xte))) >= 0.97
+
+
+@pytest.mark.parametrize("cls", [cx.XGBRegressor, cx.XGBRFRegressor, cs.DecisionTreeRegressor, cs.RandomForestRegressor,
+                                 cs.HistGradientBoostingRegressor])
+def test_clear_prediction_rounds_the_inputs_as_the_encrypted_one(cls, regression_data):
+    """The thresholds of XGBoost lie on values of the training grid: the raw inputs would reach other leaves."""
+    Xtr, Xte, ytr, _ = regression_data
+    size = {"max_iter": 10} if cls is cs.HistGradientBoostingRegressor else {}
+    m = cls(max_depth=3, **size).fit(Xtr, ytr).compile(Xtr)
+    np.testing.assert_allclose(m.predict(Xte), m.predict(Xte, fhe="simulate"), rtol=1e-5, atol=1e-5)
+
+
+def test_an_imported_model_predicts_as_the_original(regression_data):
+    Xtr, Xte, ytr, _ = regression_data
+    sk = xgboost.XGBRegressor(n_estimators=4, max_depth=3).fit(Xtr, ytr)
+    m = cx.XGBRegressor.from_sklearn_model(sk, Xtr)
+    np.testing.assert_array_equal(m.predict(Xte), sk.predict(Xte))

@@ -51,7 +51,7 @@ class _UnsupervisedMixin:
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return getattr(self.sklearn_model_, what)(to_numpy_2d(X))
+            return getattr(self.sklearn_model_, what)(self._clear_input(X))
         raw = self._raw_predict(X, fhe)
         return getattr(self.program_.post, what)(self.program_.inner, raw)
 
@@ -88,7 +88,7 @@ class _Outlier(_UnsupervisedMixin, BaseCKKSEstimator):
         return self._run(X, fhe, "score_samples")
 
     def fit_predict(self, X, y=None):
-        return self.fit(X).sklearn_model_.predict(to_numpy_2d(X))
+        return self.fit(X).sklearn_model_.predict(self._clear_input(X))
 
 
 # ---------------------------------------------------------------------------------- IsolationForest

@@ -390,8 +390,12 @@ _CLEAR_METHODS = ("apply", "staged_predict", "staged_predict_proba", "staged_dec
 def _clear_method(name):
     def method(self, *args, **kwargs):
         self.check_model_is_fitted()
-        if args and hasattr(args[0], "columns"):   # the wrapped model was fitted on arrays
-            args = (to_numpy_2d(args[0], **self._input_rules()), *args[1:])
+        # the wrapped model was fitted on arrays, and a tree trained on a grid reads its inputs on that grid
+        on_grid = self.__dict__.get("_fit_grid") is not None
+        if args and (on_grid or hasattr(args[0], "columns")):
+            args = (self._clear_input(args[0]), *args[1:])
+        elif on_grid and "X" in kwargs:
+            kwargs["X"] = self._clear_input(kwargs["X"])
         if (name == "get_feature_names_out" and not args and kwargs.get("input_features") is None
                 and hasattr(self, "feature_names_in_")):
             kwargs["input_features"] = self.feature_names_in_   # the column names it never saw, as scikit-learn
@@ -520,6 +524,10 @@ class BaseCKKSEstimator(BaseEstimator):
     def _input_rules(self) -> dict[str, bool]:
         return {"allow_nan": bool(getattr(self, "_allow_nan", False)),
                 "allow_1d": bool(getattr(self, "_allow_1d", False))}
+
+    def _clear_input(self, X) -> np.ndarray:
+        """X as the wrapped model reads it in a prediction in the clear."""
+        return to_numpy_2d(X, **self._input_rules())
 
     def __sklearn_is_fitted__(self) -> bool:
         """For scikit-learn's check_is_fitted (used by Pipeline and the meta-estimators)."""
@@ -787,7 +795,7 @@ for _name in _CLEAR_METHODS:
 def _clear_score(self, X, y=None, **kwargs):
     """``score`` of the wrapped scikit-learn model, computed in the clear."""
     self.check_model_is_fitted()
-    return self.sklearn_model_.score(to_numpy_2d(X, **self._input_rules()), y, **kwargs)
+    return self.sklearn_model_.score(self._clear_input(X), y, **kwargs)
 
 
 BaseCKKSEstimator.score = _clear_score   # classifiers and regressors use their mixin's score instead
@@ -798,10 +806,10 @@ class CKKSRegressorMixin(RegressorMixin):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model_.predict(to_numpy_2d(X, **self._input_rules()))
+            return self.sklearn_model_.predict(self._clear_input(X))
         y = np.asarray(self.program_.postprocess_predict(self._raw_predict(X, fhe)))
         try:                 # (n,) or (n, 1), as scikit-learn returns for this model
-            ndim = np.ndim(self.sklearn_model_.predict(to_numpy_2d(X, **self._input_rules())[:1]))
+            ndim = np.ndim(self.sklearn_model_.predict(self._clear_input(X)[:1]))
         except Exception:  # pragma: no cover
             ndim = y.ndim
         if ndim == 2 and y.ndim == 1:
@@ -816,7 +824,7 @@ class CKKSClassifierMixin(ClassifierMixin):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model_.predict(to_numpy_2d(X, **self._input_rules()))
+            return self.sklearn_model_.predict(self._clear_input(X))
         idx = self.program_.postprocess_predict(self._raw_predict(X, fhe))
         return self.classes_[idx]
 
@@ -826,7 +834,7 @@ class CKKSClassifierMixin(ClassifierMixin):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model_.predict_proba(to_numpy_2d(X, **self._input_rules()))
+            return self.sklearn_model_.predict_proba(self._clear_input(X))
         return self.program_.postprocess_proba(self._raw_predict(X, fhe))
 
     @available_if(_wrapped_has("predict_log_proba"))
@@ -836,7 +844,7 @@ class CKKSClassifierMixin(ClassifierMixin):
         positive, since the approximation can return values slightly below zero)."""
         if FheMode.validate(fhe) == FheMode.DISABLE:
             self.check_model_is_fitted()
-            return self.sklearn_model_.predict_log_proba(to_numpy_2d(X, **self._input_rules()))
+            return self.sklearn_model_.predict_log_proba(self._clear_input(X))
         return np.log(np.clip(self.predict_proba(X, fhe=fhe), np.finfo(np.float64).tiny, None))
 
     @available_if(_wrapped_has("decision_function"))
@@ -845,7 +853,7 @@ class CKKSClassifierMixin(ClassifierMixin):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model_.decision_function(to_numpy_2d(X, **self._input_rules()))
+            return self.sklearn_model_.decision_function(self._clear_input(X))
         return self.program_.postprocess_decision(self._raw_predict(X, fhe))
 
 

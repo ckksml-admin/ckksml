@@ -69,7 +69,7 @@ print((y_pred == model.predict(X_test)).mean())     # agreement with the model i
 
 | `fhe=` | What runs |
 |---|---|
-| `"disable"` | the original model on clear data |
+| `"disable"` | the original model on clear data (trees: inputs rounded to `n_bits`, as in training) |
 | `"simulate"` | the encrypted program on clear data, with the same polynomial approximations and no noise |
 | `"execute"` | the encrypted program on CKKS ciphertexts |
 

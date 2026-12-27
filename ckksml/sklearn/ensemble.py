@@ -145,7 +145,7 @@ class AdaBoostClassifier(CKKSClassifierMixin, _TreeBase):
 
     def decision_function(self, X, fhe="disable"):
         if fhe == "disable":
-            return self.sklearn_model_.decision_function(X)
+            return self.sklearn_model_.decision_function(self._clear_input(X))
         return self.program_.postprocess_decision(self._raw_predict(X, fhe))
 
 
@@ -174,11 +174,10 @@ class RandomTreesEmbedding(_TreeBase):
 
     def transform(self, X, fhe="disable"):
         from ..common.fhe_mode import FheMode
-        from ..common.utils import to_numpy_2d
 
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            out = self.sklearn_model_.transform(to_numpy_2d(X))
+            out = self.sklearn_model_.transform(self._clear_input(X))
             return np.asarray(out.toarray() if hasattr(out, "toarray") else out, dtype=np.float64)
         return self.program_.postprocess_transform(self._raw_predict(X, fhe))
