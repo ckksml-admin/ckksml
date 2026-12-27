@@ -111,7 +111,8 @@ class EngineLibrary(CKKSLibrary):
         slots = int(params.batch_size or n // 2)
         if slots > n // 2:
             raise ValueError(f"batch_size={params.batch_size} is larger than N/2 = {n // 2}")
-        return EngineContext(self, n, int(depth), int(scale), int(params.first_mod_size), special, slots)
+        return EngineContext(self, n, int(depth), int(scale), int(params.first_mod_size), special, slots,
+                             SECURITY[params.security_level])
 
     def load_context(self, data: bytes, slots: int | None = None) -> LibraryContext:
         from ...engine import LinearContext
@@ -125,22 +126,25 @@ class EngineLibrary(CKKSLibrary):
         (size,) = struct.unpack_from("<Q", data, len(_MAGIC))
         start = len(_MAGIC) + 8
         h = json.loads(data[start:start + size])
+        if "security" not in h:
+            raise ValueError("These files do not say how secure their parameters are; save the model again")
         return EngineContext(self, int(h["ring_dim"]), int(h["depth"]), int(h["scale_bits"]), int(h["first_mod_bits"]),
-                             [int(x) for x in h["special_primes"]], int(slots or h["slots"]))
+                             [int(x) for x in h["special_primes"]], int(slots or h["slots"]), h["security"])
 
 
 class EngineContext(LibraryContext):
     separate_rotation_keys = False
 
     def __init__(self, library: EngineLibrary, ring_dim: int, depth: int, scale_bits: int, first_mod_bits: int,
-                 special_primes: Sequence[int], slots: int):
-        self.library = library
+                 special_primes: Sequence[int], slots: int, security: int | None):
+        self.library, self.security = library, security                    # bits; None in tests only
         self.ring_dim, self.depth, self.scale_bits = ring_dim, depth, scale_bits
         self.first_mod_bits, self.special_primes = first_mod_bits, tuple(special_primes)  # (count, bits of each)
         self.slots, self.full_slots = slots, ring_dim // 2
         if self.full_slots % slots:
             raise ValueError(f"slots={slots} must divide N/2 = {self.full_slots}")
-        self.engine = package().ckks.Context(ring_dim, depth, scale_bits, first_mod_bits, *self.special_primes)
+        self.engine = package().ckks.Context(ring_dim, depth, scale_bits, first_mod_bits, *self.special_primes,
+                                             security)       # it refuses parameters below this security
         self.evaluation_keys = None
         self.plaintexts = PlaintextCache()    # the constants of the model, kept from one prediction to the next
 
@@ -178,7 +182,7 @@ class EngineContext(LibraryContext):
     def save_context(self) -> bytes:
         h = json.dumps({"ring_dim": self.ring_dim, "depth": self.depth, "scale_bits": self.scale_bits,
                         "first_mod_bits": self.first_mod_bits, "special_primes": self.special_primes,
-                        "slots": self.slots}).encode()
+                        "slots": self.slots, "security": self.security}).encode()
         return _MAGIC + struct.pack("<Q", len(h)) + h
 
     def save_public_key(self) -> bytes:

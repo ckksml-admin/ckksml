@@ -15,6 +15,7 @@
 - SEAL no longer stops with "result ciphertext is transparent" when a weight of a polynomial is about half a unit in the
   last place, which happened with `SplineTransformer`.
 - The test suite runs an encrypted prediction or transformation of every model, on every backend.
+- `FHEModelClient` warns when a model was compiled with `security_level="none"`, which is for tests.
 
 ## 0.1.0rc2 (2026-12-26)
 

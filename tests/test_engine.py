@@ -1,5 +1,7 @@
 """The experimental ckksml-engine backend: its instruction for linear models and its ciphertext operations."""
 
+import json
+
 import numpy as np
 import pytest
 from sklearn.datasets import load_breast_cancer, load_diabetes, load_digits, load_iris
@@ -160,3 +162,30 @@ def test_a_sum_is_computed_once():
     for _ in range(2):                   # the constants stay encoded for the next prediction
         ctx.evaluator().mul(values[0], weights)
     assert len(ctx.lib.plaintexts) == before + 1
+
+
+def test_files_with_insecure_parameters_are_refused():
+    from ckksml.ckks.libraries import get_library
+
+    library = get_library("ckksml-engine")
+    ctx = library.new_context(CKKSParams(backend="ckksml-engine"), 3, 40)
+    data = ctx.save_context()
+    assert library.load_context(data).ring_dim == ctx.ring_dim
+    start = data.index(b"{")
+
+    def saved(**changes):
+        header = {k: v for k, v in dict(json.loads(data[start:]), **changes).items() if v != "missing"}
+        text = json.dumps(header).encode()
+        return data[:start - 8] + len(text).to_bytes(8, "little") + text
+
+    with pytest.raises(ValueError, match="not secure enough"):
+        library.load_context(saved(depth=20))
+    with pytest.raises(ValueError, match="save the model again"):
+        library.load_context(saved(security="missing"))
+
+
+def test_the_client_of_an_insecure_model_is_warned(tmp_path):
+    X, y = _data(load_breast_cancer)
+    FHEModelDev(str(tmp_path), cs.LogisticRegression(ckks_params=FAST).fit(X, y).compile(X)).save()
+    with pytest.warns(UserWarning, match="does not protect the data"):
+        FHEModelClient(str(tmp_path))

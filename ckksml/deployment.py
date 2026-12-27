@@ -34,6 +34,7 @@ import os
 import pickle
 import struct
 import threading
+import warnings
 import zipfile
 from collections.abc import Sequence
 from pathlib import Path
@@ -168,6 +169,9 @@ class FHEModelClient:
             context = z.read("crypto_context.bin")
             spec = pickle.loads(z.read("client.pkl"))
             self.meta = json.loads(z.read("meta.json"))
+        if self.meta.get("params", {}).get("security_level") == "none":
+            warnings.warn("This model was compiled with security_level='none', for tests: its encryption does not "
+                          "protect the data", UserWarning, stacklevel=2)
         self.backend = _backend_of(self.meta)
         self.lib = _load_context(self.meta, context)
         self.program, self.classes = spec["program"], spec["classes"]
