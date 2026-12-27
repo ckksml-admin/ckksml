@@ -55,8 +55,8 @@ class CKKSLibrary:
             raise ValueError(f"The {self.name} backend does not support security_level={params.security_level!r}; "
                              f"supported: {sorted(self.security_levels)}")
         if params.multiparty and not self.supports_multiparty:
-            raise ValueError(f"The {self.name} backend has no multiparty keys; multiparty=True needs the lattigo "
-                             "backend")
+            raise ValueError(f"The {self.name} backend has no multiparty keys; multiparty=True needs the "
+                             "lattigo or the ckksml-engine backend")
         if params.bootstrapping and not self.supports_bootstrapping:
             raise ValueError(f"The {self.name} backend cannot bootstrap; bootstrapping=True needs the lattigo "
                              "backend")

@@ -290,7 +290,7 @@ only: PyTorch and XGBoost keep their usual number of threads in the same process
 
 ### Several data owners
 
-On the Lattigo backend, several data owners (hospitals, banks) can send their samples in one encrypted request.
+On the Lattigo and ckksml-engine backends, several data owners (hospitals, banks) can send their samples in one encrypted request.
 They hold shares of a single secret key, so neither one of them nor the server can decrypt on its own. The server
 adds the requests into one batch, so the owners share the cost of the run, and each owner decrypts only its own
 predictions:
@@ -347,7 +347,7 @@ a vulnerability.
   seconds per bootstrap and with gigabytes of bootstrapping keys; OpenFHE and SEAL do not bootstrap in ckksml.
 - Inputs outside the calibration range are clipped, and their predictions can differ from the clear model.
 - A ciphertext holds the samples of one client, since they share its key. Requests of different clients are
-  merged only when the clients share a key through `ckksml.multiparty` (Lattigo backend).
+  merged only when the clients share a key through `ckksml.multiparty` (Lattigo and ckksml-engine backends).
 
 ## Contributing
 

@@ -60,7 +60,7 @@ Second release candidate.
   on an eight-layer network at 128-bit security the encrypted outputs agree with the simulation within 1e-4. `None` (default) bootstraps only a model no ring can hold,
   `True` always, `False` never. The bootstrapping keys travel with the evaluation keys of a deployment; the bound
   of the model's values stays in the server's files.
-- Several data owners in one encrypted request (`ckksml.multiparty`, Lattigo backend,
+- Several data owners in one encrypted request (`ckksml.multiparty`, Lattigo and ckksml-engine backends,
   `CKKSParams(multiparty=True)`). The owners hold additive shares of the secret key, made in two rounds of
   messages through the server; each encrypts its samples under the collective key at the places the server
   assigns, the server adds the requests into one batch, evaluates the model and masks each owner's results (one

@@ -194,8 +194,8 @@ the k-th bootstrap of every group uses the k-th bound, capped by the program's v
 bound at every bootstrap, an eight-layer network lost 14 bits per bootstrap and its encrypted outputs were noise. Lattigo's bootstrapping evaluator precomputes large DFT
 matrices; the bridge makes it once and runs concurrent copies that share them.
 
-Several data owners (Lattigo, `ckksml/multiparty.py`, `multiparty.go` in any-lattigo). The keys follow Mouchet
-et al. (PETS 2021) as implemented in Lattigo's multiparty package: each owner samples a share of the secret key;
+Several data owners (`ckksml/multiparty.py`; Lattigo, with `multiparty.go` in any-lattigo, and ckksml-engine, with
+`multiparty.rs`). The keys follow Mouchet et al. (PETS 2021): each owner samples a share of the secret key;
 the first round of messages carries shares of the collective public key, of the rotation keys and of the first
 round of the relinearization key, and the second round finishes the relinearization key. The common random
 polynomials come from a public seed of the server, one keyed generator per protocol and per rotation, so every

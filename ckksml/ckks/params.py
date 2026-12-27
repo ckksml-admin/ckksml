@@ -67,7 +67,7 @@ class CKKSParams:
             Each bootstrap takes seconds and its keys gigabytes, so a model that fits a ring runs much faster
             without.
         multiparty: compile for several data owners who hold shares of the secret key (``ckksml.multiparty``);
-            lattigo backend, one more level (the server masks each owner's results), no bootstrapping.
+            lattigo or ckksml-engine backend, one more level (the server masks each owner's results), no bootstrapping.
     """
 
     security_level: str = "128_classic"

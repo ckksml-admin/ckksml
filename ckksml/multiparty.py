@@ -1,4 +1,4 @@
-"""Several data owners, one encrypted request: multiparty CKKS on the lattigo backend.
+"""Several data owners, one encrypted request: multiparty CKKS on the lattigo and ckksml-engine backends.
 
 The parties (hospitals, banks, ...) hold additive shares of one secret key; no party, and not the server, can
 decrypt alone. Each party encrypts its own samples under the collective public key, the server adds the requests
@@ -53,7 +53,7 @@ __all__ = ["MultipartyClient", "MultipartyServer"]
 def _check_multiparty(meta: dict) -> None:
     if not meta.get("params", {}).get("multiparty"):
         raise ValueError("This model was not compiled for several data owners; compile it with "
-                         "CKKSParams(backend='lattigo', multiparty=True)")
+                         "CKKSParams(backend='lattigo', multiparty=True) or backend='ckksml-engine'")
 
 
 def _read(data: bytes, kind: str, backend: str, n_blobs: int | None = None):
@@ -191,7 +191,7 @@ class MultipartyServer(FHEModelServer):
             plan.append(groups)
             for g in groups:
                 mask = (batch.owner_party(layout.output_owner(g)) == party).astype(np.float64)
-                blobs += [self.lib.save_ciphertext(B.mul(o, mask)) for o in outputs[g]]
+                blobs += [self.lib.save_ciphertext(ct) for ct in B.ready([B.mul(o, mask) for o in outputs[g]])]
         n_outputs = [len(o) for o in outputs]
         return _pack({"kind": "multiparty_output", "backend": self.backend, "counts": counts, "groups": plan,
                       "n_outputs": n_outputs}, blobs)

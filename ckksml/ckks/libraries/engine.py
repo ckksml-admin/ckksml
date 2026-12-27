@@ -52,6 +52,7 @@ def _choose(rings: tuple[int, ...], depth: int, scale: int, first_mod: int, secu
 class EngineLibrary(CKKSLibrary):
     name = NAME
     distribution = NAME
+    supports_multiparty = True
     security_levels = frozenset(SECURITY)
 
     def load(self):
@@ -146,6 +147,7 @@ class EngineContext(LibraryContext):
         self.engine = package().ckks.Context(ring_dim, depth, scale_bits, first_mod_bits, *self.special_primes,
                                              security)       # it refuses parameters below this security
         self.evaluation_keys = None
+        self.party = self.coordinator = None  # of a key shared by several data owners
         self.plaintexts = PlaintextCache()    # the constants of the model, kept from one prediction to the next
 
     def full(self, vec) -> np.ndarray:
@@ -162,17 +164,57 @@ class EngineContext(LibraryContext):
         return (1 + int(n_rotations)) * self.engine.bytes_per_key * 2 * 64 // 50   # both halves, in 64-bit words
 
     def keygen(self, rotations: Sequence[int]) -> None:
-        steps = sorted({int(r) % self.slots for r in rotations} - {0})
+        steps = self._steps(rotations)
         self.secret_key = self.engine.secret_key()
         self.public_key = True                          # encryption uses the secret key; there is no public one
         self.evaluation_keys = self.engine.evaluation_keys(self.secret_key, steps)
 
+    # ------------------------------------------------------------------ multiparty keys (ckksml/multiparty.py)
+    def _steps(self, rotations: Sequence[int]) -> list[int]:
+        return sorted({int(r) % self.slots for r in rotations} - {0})
+
+    def mp_party_round1(self, seed: bytes, rotations: Sequence[int]) -> bytes:
+        """Sample this party's share of the secret key; its first message to the server."""
+        self.party, message = package().ckks.Party.new(self.engine, bytes(seed), self._steps(rotations))
+        return message
+
+    def mp_server_round1(self, seed: bytes, rotations: Sequence[int], messages: Sequence[bytes]) -> bytes:
+        """Aggregate the parties' first messages (in party order); the answer to send to every party."""
+        self.coordinator, answer = package().ckks.Coordinator.new(self.engine, bytes(seed), self._steps(rotations),
+                                                                  [bytes(m) for m in messages])
+        return answer
+
+    def mp_party_round2(self, answer: bytes) -> bytes:
+        """Read the server's answer (collective public key); this party's second message."""
+        if self.party is None:
+            raise RuntimeError("the first round of the multiparty keys has not been run")
+        return self.party.answer(self.engine, bytes(answer))
+
+    def mp_server_round2(self, messages: Sequence[bytes]) -> None:
+        """Aggregate the second messages: the collective evaluation keys are installed."""
+        if self.coordinator is None:
+            raise RuntimeError("the first round of the multiparty keys has not been aggregated")
+        self.evaluation_keys = self.coordinator.finish(self.engine, [bytes(m) for m in messages])
+        self.coordinator = None
+
+    def mp_decrypt_share(self, ct, target: int, flooding_bits: float) -> bytes:
+        """This party's share of the switch of ``ct`` to the own key of party ``target``."""
+        return self.party.share(self.engine, ct, int(target), float(flooding_bits))
+
+    def mp_decrypt_combine(self, ct, shares: Sequence[bytes]):
+        """``ct`` under the target party's own key, from every party's share."""
+        return package().ckks.combine_shares(self.engine, ct, [bytes(s) for s in shares])
+
     # ------------------------------------------------------------------ client
     def encrypt(self, vec: np.ndarray):
+        if self.party is not None:
+            return self.party.encrypt(self.engine, self.full(vec))
         return self.engine.encrypt(self.secret_key, self.full(vec))
 
     def decrypt(self, ct, length: int | None = None) -> np.ndarray:
-        return self.engine.decrypt(self.secret_key, ct)[: self.slots if length is None else int(length)].copy()
+        out = (self.engine.decrypt(self.secret_key, ct) if self.party is None else
+               self.party.decrypt(self.engine, ct))
+        return out[: self.slots if length is None else int(length)].copy()
 
     # ------------------------------------------------------------------ server
     def evaluator(self) -> EngineBackend:
