@@ -57,6 +57,9 @@ class EngineLibrary(CKKSLibrary):
 
     def load(self):
         module = package()
+        if not hasattr(module.ckks, "Program"):
+            raise ImportError("this version of ckksml needs a newer ckksml-engine: "
+                              "pip install --force-reinstall git+https://github.com/enkando/ckksml-engine")
         threads = os.environ.get("CKKSML_NUM_THREADS")
         if threads:
             module.ckks.set_threads(int(threads))
@@ -266,7 +269,7 @@ class PendingSum:
         self.level = level
         self.pairs, self.terms, self.weights, self.added = [], [], [], []
         self.number = 0.0
-        self.value = None      # the ciphertext, once computed
+        self.value = None      # the recorded value, once an operation needs it
         self.used = False      # whether another sum has taken its terms
 
     def fits(self, level: int, sign: float) -> bool:
@@ -285,6 +288,9 @@ class EngineBackend(Backend):
 
     The engine computes a whole sum of products and weighted ciphertexts for the price of one relinearization and one
     rescaling. So products and sums stay pending until another operation needs their value.
+
+    Nothing is computed before ``ready``: the operations are recorded, and the engine then runs together those that do
+    not depend on one another. The results have the same bits as one operation after the other.
     """
 
     name = "execute"
@@ -294,6 +300,21 @@ class EngineBackend(Backend):
         super().__init__(ctx.slots)
         self.ctx, self.engine = ctx, ctx.engine
         self._cache = ctx.plaintexts if max_cache_bytes is None else PlaintextCache(max_cache_bytes)
+        self._record()
+
+    def _record(self):
+        """Start a new program."""
+        self.program = package().ckks.Program(self.engine)
+        self._lowered: dict = {}     # (id of a value, level) -> the value, and the same one at that level
+
+    def _at(self, ct, level: int):
+        """``ct`` at a level, computed once however many products take it there."""
+        if ct.level == level:
+            return ct
+        key = (id(ct), level)
+        if key not in self._lowered:
+            self._lowered[key] = ct, self.program.sum([], [ct], [1.0], level + 1)
+        return self._lowered[key][1]
 
     @staticmethod
     def level(ct) -> int:
@@ -316,22 +337,24 @@ class EngineBackend(Backend):
 
     # ---- pending sums -------------------------------------------------------------------------
     def _value(self, x):
-        """The ciphertext of ``x``, computed now if it is pending."""
+        """The recorded value of ``x``, which is no longer a pending sum."""
         if not isinstance(x, PendingSum):
             return x
         if x.value is None:
-            if x.pairs:
-                out = self.engine.sum(self.ctx.evaluation_keys, x.pairs, x.terms, x.weights, x.level + 1)
-            else:
-                out = self.engine.weighted_sum(x.terms, x.weights, x.level + 1)
+            pairs = [(self._at(a, x.level + 1), self._at(b, x.level + 1)) for a, b in x.pairs]
+            out = self.program.sum(pairs, x.terms, x.weights, x.level + 1)
             for ct, sign in x.added:
-                out = self.engine.add(out, ct) if sign == 1.0 else self.engine.sub(out, ct)
-            x.value = out if x.number == 0.0 else self.engine.add_number(out, x.number)
+                out = self.program.add(out, ct) if sign == 1.0 else self.program.sub(out, ct)
+            x.value = out if x.number == 0.0 else self.program.add_number(out, x.number)
             x.pairs = x.terms = x.weights = x.added = None
         return x.value
 
     def ready(self, values):
-        return [self._value(v) for v in values]
+        """The ciphertexts of ``values``: here the engine computes. Values from before cannot be used afterwards."""
+        values = [self._value(v) for v in values]
+        results = self.program.run(self.ctx.evaluation_keys, values)
+        self._record()
+        return results
 
     def _signed_sum(self, values):
         """The sum of ``sign * x`` over pairs ``(x, sign)``."""
@@ -358,9 +381,9 @@ class EngineBackend(Backend):
             return out
         out.added.sort(key=lambda term: -term[1])
         (acc, sign), *rest = out.added
-        acc = acc if sign == 1.0 else self.engine.neg(acc)
+        acc = acc if sign == 1.0 else self.program.neg(acc)
         for ct, sign in rest:
-            acc = self.engine.add(acc, ct) if sign == 1.0 else self.engine.sub(acc, ct)
+            acc = self.program.add(acc, ct) if sign == 1.0 else self.program.sub(acc, ct)
         return acc
 
     # ---- primitives ---------------------------------------------------------------------------
@@ -371,14 +394,14 @@ class EngineBackend(Backend):
         c = self._constant(b)
         if isinstance(c, np.ndarray):
             a = self._value(a)
-            return self.engine.add_plain(a, self._plain(c, a.level))
+            return self.program.add_plain(a, self._plain(c, a.level))
         if c == 0.0:
             return a
         if isinstance(a, PendingSum) and a.fits(a.level, 1.0):
             out = self._signed_sum([(a, 1.0)])
             out.number += c
             return out
-        return self.engine.add_number(self._value(a), c)
+        return self.program.add_number(self._value(a), c)
 
     def sub(self, a, b):
         if not _is_const(b):
@@ -389,7 +412,7 @@ class EngineBackend(Backend):
             return self.add(a, -c)
         self.ops["add"] += 1
         a = self._value(a)
-        return self.engine.sub_plain(a, self._plain(c, a.level))
+        return self.program.sub_plain(a, self._plain(c, a.level))
 
     def sum(self, values):
         values = list(values)
@@ -399,7 +422,7 @@ class EngineBackend(Backend):
         return self._signed_sum([(v, 1.0) for v in values])
 
     def neg(self, a):
-        return self.engine.neg(self._value(a))
+        return self.program.neg(self._value(a))
 
     def mul(self, a, b):
         self.ops["mul"] += 1
@@ -412,7 +435,7 @@ class EngineBackend(Backend):
             return out
         c = self._constant(b)
         if not isinstance(c, np.ndarray) and c in (1.0, -1.0):
-            return a if c == 1.0 else self.engine.neg(a)
+            return a if c == 1.0 else self.program.neg(a)
         out = self._pending(a.level)
         out.terms.append(a)
         out.weights.append(self._plain(c, a.level) if isinstance(c, np.ndarray) else c)
@@ -427,7 +450,7 @@ class EngineBackend(Backend):
 
     def wsum(self, values, weights, bias=None):
         self.ops["wsum"] += 1
-        values = self.ready(values)
+        values = [self._value(v) for v in values]
         out = self._pending(min(v.level for v in values))
         out.terms, out.weights = values, [float(w) for w in weights]
         return out if bias is None else self.add(out, bias)
@@ -438,4 +461,4 @@ class EngineBackend(Backend):
             return a
         self.rotations.add(k)
         self.ops["rotate"] += 1
-        return self.engine.rotate(self.ctx.evaluation_keys, self._value(a), k)
+        return self.program.rotate(self._value(a), k)

@@ -5,8 +5,9 @@
 - `CKKSParams(backend="ckksml-engine")` runs every model on
   [ckksml-engine](https://github.com/enkando/ckksml-engine), the CKKS engine made for ckksml. Linear models with
   `fhe_output="score"` use an instruction of their own. In the other models, products and sums wait until a value is
-  needed, so a whole sum costs one relinearization and one rescaling. The engine is experimental, has had no external
-  review, and is never chosen by default.
+  needed, so a whole sum costs one relinearization and one rescaling. The engine receives the computation of the model
+  as a whole and runs at the same time the operations that do not depend on one another. It is experimental, has had
+  no external review, and is never chosen by default.
 - Trees on quantized inputs compare the bits by groups, joined two by two: one level less and about half of the
   products of ciphertexts, on every backend.
 - Polynomials take fewer products of ciphertexts on Lattigo, SEAL and ckksml-engine: 5 instead of 6 for a sign stage of

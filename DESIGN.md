@@ -163,8 +163,10 @@ Two parts of ckksml use it:
 
 - `engine.py` hands a linear model that returns scores to the engine as one instruction, planned by the engine.
 - `ckks/libraries/engine.py` runs the other programs. `EngineBackend` returns a `PendingSum` for a product or a
-  sum, and computes it when another operation needs the value. The products, weighted terms and constants of a sum then
-  share one relinearization and one rescaling. `Backend.ready` asks for the values at the end of a program.
+  sum, and records it as one operation when another one needs the value. The products, weighted terms and constants of a
+  sum then share one relinearization and one rescaling. `Backend.ready`, at the end of a program, gives the engine
+  everything that was recorded, and the engine runs together the operations that do not depend on one another. A new
+  program starts after it, so only its results can be used again, not the values from before.
 
 The scale of a ciphertext depends only on its level, so operands need no alignment. The engine chooses the ring, and the
 number and size of its special primes, by the estimated cost of a program of the given depth.

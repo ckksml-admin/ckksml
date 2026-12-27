@@ -214,6 +214,8 @@ and uses what ckksml knows about them:
 
 - a linear model that returns scores is a single instruction;
 - in the other models, a whole sum of products costs as much as one product;
+- it receives the whole computation of a model, and runs at the same time the operations that do not depend on one
+  another;
 - encryption uses the secret key, so a new ciphertext is half as large;
 - the inner loops use AVX-512, AVX2 or NEON when the processor has them.
 

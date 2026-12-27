@@ -135,33 +135,69 @@ def test_operations_match_the_simulation(op, batch_size):
     np.testing.assert_allclose(got, OPERATIONS[op](clear, x, y), atol=1e-6)
 
 
+class Recorder:
+    """A program that also keeps the names of its operations."""
+
+    def __init__(self, program):
+        self.program, self.calls = program, []
+
+    def __getattr__(self, name):
+        self.calls.append(name)
+        return getattr(self.program, name)
+
+
 def test_a_sum_is_computed_once():
     ctx = CKKSContext(CKKSParams(**FAST), 3)
     backend = ctx.evaluator()
-    calls = []
-
-    class Counting:
-        def __getattr__(self, name):
-            calls.append(name)
-            return getattr(ctx.lib.engine, name)
-
-    backend.engine = Counting()
     values = [ctx.encrypt(np.full(4, v)) for v in (1.0, 2.0, 3.0)]
+    program = backend.program = Recorder(backend.program)
     total = backend.sum([backend.square(v) for v in values] + [backend.mul(values[0], 0.5), values[1]])
-    assert calls == []
+    assert program.calls == []
     result, = backend.ready([total])
-    assert calls == ["sum"] and backend.ready([total])[0] is result
+    assert program.calls == ["sum", "run"]
     np.testing.assert_allclose(ctx.decrypt(result, 4), 16.5, atol=1e-6)
-    calls.clear()
+    program = backend.program = Recorder(backend.program)
     product = backend.square(values[1])
     doubled, = backend.ready([backend.sub(backend.add(product, product), 1.0)])
-    assert calls == ["sum", "add_number"]
+    assert program.calls == ["sum", "add_number", "run"]
     np.testing.assert_allclose(ctx.decrypt(doubled, 4), 7.0, atol=1e-6)
     before = len(ctx.lib.plaintexts)
     weights = np.arange(4.0)
     for _ in range(2):                   # the constants stay encoded for the next prediction
         ctx.evaluator().mul(values[0], weights)
     assert len(ctx.lib.plaintexts) == before + 1
+
+
+def test_a_value_goes_down_to_a_level_once():
+    ctx = CKKSContext(CKKSParams(**FAST), 4)
+    backend = ctx.evaluator()
+    x = ctx.encrypt(np.full(4, 3.0))
+    low = backend.square(backend.square(ctx.encrypt(np.full(4, 0.5))))
+    program = backend.program = Recorder(backend.program)
+    a, b = backend.ready([backend.mul(low, x), backend.mul(x, backend.add(low, 1.0))])
+    # ``low``, one sum that takes ``x`` to its level, and the two products
+    assert program.calls.count("sum") == 4
+    np.testing.assert_allclose(ctx.decrypt(a, 4), 3 / 16, atol=1e-6)
+    np.testing.assert_allclose(ctx.decrypt(b, 4), 3 + 3 / 16, atol=1e-6)
+
+
+def test_results_can_be_used_again_and_older_values_cannot():
+    ctx = CKKSContext(CKKSParams(**FAST), 4)
+    backend = ctx.evaluator()
+    square = backend.square(ctx.encrypt(np.full(4, 2.0)))
+    result, = backend.ready([square])
+    again, = backend.ready([backend.square(result)])
+    np.testing.assert_allclose(ctx.decrypt(again, 4), 16.0, atol=1e-6)
+    with pytest.raises(ValueError, match="another program"):
+        backend.ready([square])
+
+
+def test_an_older_engine_is_refused_with_advice(monkeypatch):
+    from ckksml.ckks.libraries import engine
+
+    monkeypatch.delattr(engine.package().ckks, "Program")
+    with pytest.raises(ImportError, match="newer ckksml-engine"):
+        engine.EngineLibrary().load()
 
 
 def test_files_with_insecure_parameters_are_refused():
