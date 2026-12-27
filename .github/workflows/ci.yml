@@ -203,7 +203,10 @@ jobs:
           rustup toolchain install stable --profile minimal && rustup default stable
           python -m pip install --upgrade pip
           pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[${{ matrix.extras }}]"
-          git clone --depth 1 https://github.com/enkando/ckksml-engine "$RUNNER_TEMP/engine"
+          # the branch of the engine with the same name, when a change needs both repositories
+          url=https://github.com/enkando/ckksml-engine; branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          git ls-remote --exit-code --heads "$url" "$branch" > /dev/null || branch=main
+          git clone --depth 1 --branch "$branch" "$url" "$RUNNER_TEMP/engine"
           if [ "$RUNNER_OS" = Linux ]; then       # with its client for web browsers, for tests/test_web.py
             rustup target add wasm32-unknown-unknown
             cd "$RUNNER_TEMP/engine"

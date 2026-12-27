@@ -77,7 +77,9 @@ differ only by CKKS noise. The test suite checks this for every model.
    dimension that meets the requested security level (OpenFHE computes it; for SEAL it is the smallest
    ring whose modulus fits SEAL's bound for that level). The smallest ring dimension is kept, and among
    equal ring dimensions the largest scaling factor.
-4. Rotation keys are generated only for the indices the program uses.
+4. Rotation keys are generated only for the indices the program uses. The depth analysis also notes the first level where
+   the program rotates by each index (`DepthTracker.rotation_depths`), and ckksml-engine makes keys with the primes of
+   that level only. Programs whose rotations depend on the number of samples use the first level of any rotation.
 
 Softmax is invariant to subtracting the same quantity from every score, including a quantity that
 depends on the input. For linear heads (linear classifiers and the last layer of neural networks) the
@@ -172,7 +174,7 @@ The scale of a ciphertext depends only on its level, so operands need no alignme
 number and size of its special primes, by the estimated cost of a program of the given depth.
 
 Memory is bounded in three places. Before key generation, ckksml estimates the memory of the evaluation keys
-(SEAL and Lattigo) and raises a `MemoryError` when it exceeds 75% of the physical memory, instead of letting the
+(SEAL, Lattigo and ckksml-engine) and raises a `MemoryError` when it exceeds 75% of the physical memory, instead of letting the
 machine swap (`CKKSML_SKIP_MEMORY_CHECK=1` disables the check). The encoded model constants are cached per level
 in an LRU cache bounded in bytes (`_cache.py`: 1 GiB or 1/16 of the memory, `CKKSML_PLAINTEXT_CACHE_MB`), since a
 plaintext is as large as half a ciphertext. And the bridge sets Go's collector to run at 10% of heap growth

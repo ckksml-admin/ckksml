@@ -31,6 +31,9 @@ second one.
   4.7 MB for a logistic regression with encrypted labels. The server takes longer, 1.9 s instead of 0.8 s for that forest on
   8 threads, and a model without rotations needs a few more evaluation keys. `FHEModelClient(..., pack_inputs=False)`
   encrypts each vector by itself. Predictions with `fhe="execute"` do not use this.
+- With ckksml-engine, the key of each rotation has only the primes of the level where the model rotates. The evaluation
+  keys of a decision tree of depth 5 take 73 MB of memory instead of 360 MB, those of an RBF support vector machine 47 MB
+  instead of 385 MB, and those of nearest neighbours on 150 samples 2.9 GB instead of 14.3 GB.
 - `CKKSML_NUM_THREADS` set inside Python now limits Lattigo on Linux too.
 - SEAL no longer stops with "result ciphertext is transparent" when a weight of a polynomial is about half a unit in the
   last place, which happened with `SplineTransformer`.
