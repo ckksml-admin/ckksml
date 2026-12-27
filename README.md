@@ -328,8 +328,8 @@ for that reason.
 
 - The server is honest but curious. It follows the protocol and learns nothing from the ciphertexts. ckksml
   does not verify the computation, so a malicious server could return a wrong result.
-- The default parameters target 128-bit security under the HE standard. `security_level="none"` exists only for
-  tests.
+- The default parameters target 128-bit security under the HE standard. [SECURITY.md](SECURITY.md) says what current
+  estimates give. `security_level="none"` exists only for tests.
 - Decrypted results must stay with the client, since CKKS decryptions returned to the server can leak the
   secret key.
 - With several data owners (`ckksml.multiparty`), the server and the owners follow the protocol and the server
