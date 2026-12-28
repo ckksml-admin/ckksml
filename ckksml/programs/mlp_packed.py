@@ -33,7 +33,7 @@ from ..ckks.approx import ChebyshevApprox
 from ..common.utils import next_pow2
 from .core import BlockLayout, CKKSProgram, InputBox
 from .linear import _sigmoid, _softmax
-from .mlp import _act_function, _check_fidelity, _interval_linear, _interval_square
+from .mlp import _act_function, _check_degree_options, _check_fidelity, _interval_linear, _interval_square
 
 HOMOGENEOUS = ("relu",)
 
@@ -225,6 +225,7 @@ class PackedMLPProgram(CKKSProgram):
 def build_packed_mlp_program(est, X: np.ndarray, model, task: str) -> PackedMLPProgram:
     """``model.layers()``: [(W (out, in), b, activation descriptor or None)], the last one linear.
     Activation descriptors: ('cheb', name, None) | ('exact', 'square' | 'poly2', coeffs)."""
+    _check_degree_options(est)
     box = InputBox(X, est.input_margin, getattr(est, "input_bounds", None))
     H = box.with_center(box.clip(X) if est.clip_inputs else X)
     lo_in, hi_in = np.asarray(box.lo, dtype=np.float64), np.asarray(box.hi, dtype=np.float64)

@@ -12,6 +12,7 @@ Feature-major packing: one ciphertext per neuron, all samples of the batch in th
 batch of N/2 samples costs the same as one sample (no rotations, only a relinearization key).
 """
 
+import warnings
 from types import SimpleNamespace
 from typing import Any
 
@@ -110,8 +111,6 @@ def _check_fidelity(approx_out: np.ndarray, exact_out: np.ndarray, task: str, ra
     """Warn when the polynomial activations change the network's outputs on the calibration data: with
     range_mode="box" the guaranteed intervals of a deep network grow layer after layer, the data use a small part
     of them, and the error of a ReLU interpolant, fixed relative to its interval, outweighs the values."""
-    import warnings
-
     from ..ckks.approx import CKKSApproximationWarning
 
     if task == "classification":
@@ -134,6 +133,14 @@ def _check_fidelity(approx_out: np.ndarray, exact_out: np.ndarray, task: str, ra
                   CKKSApproximationWarning, stacklevel=4)
 
 
+def _check_degree_options(est):
+    """``approx_degree`` belongs to the output function, so it does nothing without ``fhe_output='proba'``."""
+    if est.approx_degree is not None and est.fhe_output != "proba":
+        warnings.warn("approx_degree has no effect here: it is the degree of the output function, which only "
+                      "fhe_output='proba' computes under encryption. activation_degree sets the degree of the hidden "
+                      "layers.", UserWarning, stacklevel=5)
+
+
 def build_nn_program(est, X: np.ndarray, model, task: str) -> NNProgram:
     """Fold polynomial activations, fit the per-neuron activation approximations and build the head.
 
@@ -149,6 +156,7 @@ def build_nn_program(est, X: np.ndarray, model, task: str) -> NNProgram:
       pre-activation falls outside them gives a wrong result.
     Activations are fitted on the *approximated* forward pass, so later layers see what FHE computes.
     """
+    _check_degree_options(est)
     box = InputBox(X, est.input_margin, getattr(est, "input_bounds", None))
     H = box.with_center(box.clip(X) if est.clip_inputs else X)
     lo_in, hi_in = np.asarray(box.lo, dtype=np.float64), np.asarray(box.hi, dtype=np.float64)

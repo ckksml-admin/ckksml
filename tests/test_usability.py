@@ -5,6 +5,7 @@ import io
 import os
 import stat
 import sys
+import warnings
 
 import joblib
 import numpy as np
@@ -12,6 +13,7 @@ import pytest
 from conftest import FAST
 from sklearn.datasets import load_breast_cancer
 from sklearn.exceptions import NotFittedError
+from sklearn.neural_network import MLPClassifier as SkMLPClassifier
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler as SkStandardScaler
 from sklearn.utils.validation import check_is_fitted
@@ -271,3 +273,14 @@ def test_python_m_ckksml_prints_the_report():
     run = subprocess.run([sys.executable, "-m", "ckksml"], capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr
     assert "CKKS backends:" in run.stdout
+
+
+def test_a_network_says_when_approx_degree_does_nothing(data):
+    X, y = data
+    fitted = SkMLPClassifier((8,), max_iter=30, random_state=0).fit(X, y)
+    with pytest.warns(UserWarning, match="activation_degree"):
+        cs.MLPClassifier.from_sklearn_model(fitted, X, ckks_params=FAST, approx_degree=7)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message="approx_degree")
+        cs.MLPClassifier.from_sklearn_model(fitted, X, ckks_params=FAST, activation_degree=15)
+        cs.MLPClassifier.from_sklearn_model(fitted, X, ckks_params=FAST, approx_degree=7, fhe_output="proba")

@@ -4,6 +4,9 @@
 
 - The messages about a missing or old ckksml-engine name its package on PyPI: `pip install ckksml-engine`.
 - OpenFHE: an empty or damaged file of measured depths in `~/.cache/ckksml` is measured again. It stopped every compilation.
+- Neural networks warn when `approx_degree` has no effect. It is the degree of the output function; `activation_degree` sets the
+  one of the hidden layers.
+- The README says which settings make a model faster.
 
 ## 0.1.0 (2026-12-27)
 

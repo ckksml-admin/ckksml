@@ -210,6 +210,19 @@ model.fhe_circuit_.describe()["bootstrapping"]   # levels between bootstraps, bo
 ring can hold, since each bootstrap takes seconds. A
 deployment records its backend, and the client and the server must use the same one.
 
+### Making a model faster
+
+The time depends on the depth of the computation, and these settings change it. Compare the predictions of
+`fhe="simulate"` with those of the clear model after each change, since most of them give up some accuracy:
+
+| Model | Setting | Effect |
+|---|---|---|
+| Any | samples in a request | A request costs about the same until its ciphertexts are full (`samples` in `fhe_plan()`) |
+| Any | `fhe_output` | `"label"` and `"proba"` add operations to the scores, in exchange for revealing less |
+| Trees | `n_bits` | Fewer bits, faster comparisons. `fit` trains the trees on the rounded inputs, so they adapt to them; an imported model does not |
+| Neural networks | `activation_degree` | A lower degree of the hidden layers takes fewer levels, and may fit a smaller ring |
+| Neural networks | `range_mode="data"` | Tighter intervals, so a lower degree is enough. They are not guaranteed for new inputs |
+
 ### Our own engine
 
 [ckksml-engine](https://github.com/enkando/ckksml-engine) is a CKKS engine that we write in Rust for ckksml. The three
