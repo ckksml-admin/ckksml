@@ -190,12 +190,14 @@ class FHEPlan:
     ``fits`` (None when the backend is not installed), and when it fits ``depth``, ``ring_dim``, ``slots``,
     ``samples_per_group`` (samples that one group of ciphertexts holds when it is full), ``scale_bits``,
     ``rotations`` and ``key_bytes`` (memory of the evaluation keys, None when the library does not tell it before
-    generating them), and ``bootstraps`` (per group of samples) when the model bootstraps there;
+    generating them), ``request_bytes`` (size of the encrypted inputs of one full group, None when unknown), and
+    ``bootstraps`` (per group of samples) when the model bootstraps there;
     otherwise ``reason``. Printing the plan shows a table.
     """
 
     _COLUMNS = (("backend", "backend"), ("fits", "fits"), ("depth", "depth"), ("ring_dim", "ring"),
-                ("slots", "slots"), ("samples_per_group", "samples"), ("rotations", "rotations"), ("key_bytes", "keys"))
+                ("slots", "slots"), ("samples_per_group", "samples"), ("rotations", "rotations"), ("key_bytes", "keys"),
+                ("request_bytes", "request"))
 
     def __init__(self, rows: list[dict[str, Any]]):
         self.rows = rows
@@ -223,7 +225,7 @@ class FHEPlan:
             return "-" if row.get("fits") else ""
         if key == "ring_dim":
             return f"2^{int(value).bit_length() - 1}"
-        if key == "key_bytes":
+        if key in ("key_bytes", "request_bytes"):
             return f"{value / 2**20:,.0f} MiB" if value >= 2**20 else f"{value / 2**10:,.0f} KiB"
         return str(value)
 
@@ -703,10 +705,10 @@ class BaseCKKSEstimator(BaseEstimator):
 
         For every installed backend the model is laid out as ``compile`` would do it there: the plan gives the
         multiplicative depth, the ring dimension, the slots, the samples that a full group of ciphertexts holds, the
-        rotation keys and the memory of the evaluation keys, or the reason the backend cannot run the model (SEAL, for
-        example, has no ring large enough for deep models). It helps to choose ``CKKSParams(backend=...)``; it
-        builds a context per backend, which takes a moment for large rings. The experimental ckksml-engine is
-        listed only when the model was compiled for it.
+        rotation keys, the memory of the evaluation keys and the size of a full request, or the reason the backend
+        cannot run the model (SEAL, for example, has no ring large enough for deep models). It helps to choose
+        ``CKKSParams(backend=...)``; it builds a context per backend, which takes a moment for large rings. The
+        experimental ckksml-engine is listed only when the model was compiled for it.
 
         Returns
         -------
@@ -733,8 +735,17 @@ class BaseCKKSEstimator(BaseEstimator):
                          "samples_per_group": circuit.samples_per_group, "scale_bits": ctx.scale_bits,
                          "rotations": len(ctx.rotations),
                          "key_bytes": ctx.lib.estimate_key_bytes(len(ctx.rotations)),
+                         "request_bytes": self._request_bytes(circuit),
                          **({"bootstraps": ctx.bootstrap["bootstraps_per_group"]} if ctx.bootstrap else {})})
         return FHEPlan(rows)
+
+    def _request_bytes(self, circuit) -> int | None:
+        """Size of the encrypted inputs of one full group of samples."""
+        ctx = circuit.context
+        each = ctx.lib.estimate_ciphertext_bytes(ctx.depth)
+        if each is None:
+            return None
+        return each * self.program_.layout(ctx.slots, n_samples=circuit.samples_per_group).n_inputs(0)
 
     def keygen(self, force: bool = False):
         """Generate the CKKS keys now instead of at the first ``fhe="execute"`` call.

@@ -183,9 +183,9 @@ model = LogisticRegression(ckks_params=CKKSParams(backend="seal"))
 
 ```python
 >>> print(KNeighborsClassifier(n_neighbors=3).fit(X, y).compile(X).fhe_plan())    # 100 training samples of Iris
-backend         fits  depth  ring  slots  samples  rotations  keys
-openfhe (used)  yes   52     2^17  65536  4        14         -
-lattigo         yes   52     2^17  65536  4        14         6,390 MiB
+backend         fits  depth  ring  slots  samples  rotations  keys       request
+openfhe (used)  yes   52     2^17  65536  4        14         -          424 MiB
+lattigo         yes   52     2^17  65536  4        14         6,390 MiB  424 MiB
 seal            no
 seal: No CKKS parameters satisfy depth=52 and values up to 141 (scale <= 49 bits) at security 128_classic with the seal backend
 keys -: the library tells the size only once the keys exist (model.fhe_circuit_.key_sizes())
@@ -193,7 +193,8 @@ keys -: the library tells the size only once the keys exist (model.fhe_circuit_.
 
 The column `samples` is the number of samples that one group of ciphertexts holds. A request with fewer samples costs the
 server about as much as a full one, so the cost per sample is lowest when the groups are full. It goes from a few
-samples for nearest neighbors to tens of thousands for a linear model.
+samples for nearest neighbors to tens of thousands for a linear model. The column `request` is the size of the encrypted
+inputs of a full group, which the client sends and the server keeps in memory.
 
 The program, its depth and its polynomial approximations are the same on every backend, so a model gives the
 same simulated predictions whichever library executes it. SEAL's largest secure ring is 2^15: a model that

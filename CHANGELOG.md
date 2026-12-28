@@ -7,6 +7,8 @@
 - Neural networks warn when `approx_degree` has no effect. It is the degree of the output function; `activation_degree` sets the
   one of the hidden layers.
 - The README says which settings make a model faster.
+- `fhe_plan()` shows the size of a full request on each backend. When no parameters fit a model, the message also names the
+  settings that lower its depth.
 
 ## 0.1.0 (2026-12-27)
 

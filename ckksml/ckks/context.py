@@ -81,7 +81,8 @@ def _select_scale(params: CKKSParams, depth: int, max_abs_value: float, library:
     if n_min is None:
         raise ValueError(f"No CKKS parameters satisfy depth={depth} and values up to {max_abs_value:.3g} "
                          f"(scale <= {max_scale} bits) at security {params.security_level} with the {lib.name} "
-                         "backend; consider standardizing the inputs/targets, adding smaller scale_candidates"
+                         "backend; consider standardizing the inputs/targets, adding smaller scale_candidates, "
+                         "lowering the depth (README, \"Making a model faster\")"
                          + (" or the openfhe or lattigo backend, which have larger rings" if lib.name == "seal"
                             else ""))
     for s in reversed(scales):

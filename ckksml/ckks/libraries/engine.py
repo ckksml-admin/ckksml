@@ -171,6 +171,11 @@ class EngineContext(LibraryContext):
         stored = self.engine.key_bytes() + sum(map(self.engine.key_bytes, levels))
         return stored * 2 * 64 // 50                                           # both halves, in 64-bit words
 
+    def estimate_ciphertext_bytes(self, depth: int) -> int:
+        # one polynomial of 50-bit residues; the other is random and travels as its seed
+        primes = int(depth) + -(-self.first_mod_bits // 50)
+        return self.ring_dim * primes * 50 // 8
+
     def keygen(self, rotations: Sequence[int], packed_inputs: int = 1) -> None:
         """``packed_inputs``: also create the keys that separate this number of vectors (``encrypt_packed``)."""
         steps = self.key_steps(rotations, packed_inputs)

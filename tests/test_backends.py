@@ -437,6 +437,20 @@ def test_fhe_plan_compares_the_installed_backends(binary_data):
     assert not hasattr(m.fhe_circuit_.context.lib, "secret_key") or not m.fhe_circuit_.context.lib.has_keys
 
 
+@pytest.mark.parametrize("backend", available_backends())
+def test_fhe_plan_tells_the_size_of_a_request(binary_data, backend):
+    Xtr, _, ytr, _ = binary_data
+    m = cs.DecisionTreeClassifier(max_depth=2, random_state=0, ckks_params={**FAST, "backend": backend})
+    m.fit(Xtr, ytr).compile(Xtr)
+    circuit = m.fhe_circuit_
+    ctx, full = circuit.context, circuit.samples_per_group
+    expected = m.fhe_plan()[backend]["request_bytes"]
+    m.keygen()
+    vectors = m.program_.layout(ctx.slots, n_samples=full).n_inputs(0)
+    real = vectors * ctx.lib.ciphertext_size(ctx.lib.encrypt(np.ones(ctx.slots)))
+    assert real == pytest.approx(expected, rel=0.02)
+
+
 @pytest.mark.skipif(not HAS_SEAL, reason="needs seal-python or any-seal")
 def test_fhe_plan_explains_a_backend_that_cannot_run_the_model(binary_data):
     deep = [b for b in ("openfhe", "lattigo") if b in available_backends()]

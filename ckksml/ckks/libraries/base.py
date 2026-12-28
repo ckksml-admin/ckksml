@@ -124,6 +124,11 @@ class LibraryContext:
         """Memory of the relinearization key and ``n_rotations`` rotation keys, or None when unknown."""
         return None
 
+    def estimate_ciphertext_bytes(self, depth: int) -> int | None:
+        """Size of a fresh ciphertext of a model of this depth, two polynomials over depth + 1 primes, or None when
+        unknown."""
+        return 2 * self.ring_dim * (int(depth) + 1) * 8
+
     def keygen(self, rotations: Sequence[int]) -> None:
         """Create the secret, public, relinearization and rotation keys (replacing existing ones)."""
         raise NotImplementedError

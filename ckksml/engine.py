@@ -75,6 +75,9 @@ class LinearContext(LibraryContext):
     def keygen(self, rotations=()) -> None:
         self.secret_key, self.public_key = package().LinearClient.from_spec(self._spec), True
 
+    def estimate_ciphertext_bytes(self, depth: int) -> None:
+        return None                 # a request is one message with all the features, not one ciphertext for each
+
     def encrypt(self, X: np.ndarray) -> bytes:
         return self.secret_key.encrypt(np.asarray(X, dtype=np.float64))
 
