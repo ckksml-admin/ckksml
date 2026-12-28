@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-28)
+
+Corrections and clearer messages. Models, parameters and results are the ones of 0.1.0.
 
 - The messages about a missing or old ckksml-engine name its package on PyPI: `pip install ckksml-engine`.
 - OpenFHE: an empty or damaged file of measured depths in `~/.cache/ckksml` is measured again. It stopped every compilation.
