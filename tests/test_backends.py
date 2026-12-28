@@ -582,3 +582,18 @@ def test_samples_per_group_is_where_a_second_group_starts(name, binary_data):
     layout = circuit.program.layout
     assert layout(circuit.context.slots, most).n_groups == 1
     assert layout(circuit.context.slots, most + 1).n_groups == 2
+
+
+@pytest.mark.skipif("openfhe" not in available_backends(), reason="needs OpenFHE")
+@pytest.mark.parametrize("content", ["", "{", "[]", '{"offset": 0}'])
+def test_a_damaged_depth_table_is_measured_again(tmp_path, monkeypatch, content):
+    from ckksml.ckks.libraries import openfhe
+
+    monkeypatch.setenv("CKKSML_CACHE", str(tmp_path))
+    measure = openfhe.measured_depth_table.__wrapped__
+    path = openfhe._cache_file("FLEXIBLEAUTO")
+    with open(path, "w") as f:
+        f.write(content)
+    table = measure("FLEXIBLEAUTO")
+    assert table["cheb_unit"] and measure("FLEXIBLEAUTO") == table
+    assert [p.name for p in tmp_path.iterdir()] == [path.replace("\\", "/").split("/")[-1]]     # no temporary files left

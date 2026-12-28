@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The messages about a missing or old ckksml-engine name its package on PyPI: `pip install ckksml-engine`.
+- OpenFHE: an empty or damaged file of measured depths in `~/.cache/ckksml` is measured again. It stopped every compilation.
 
 ## 0.1.0 (2026-12-27)
 

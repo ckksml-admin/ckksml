@@ -132,13 +132,13 @@ def measured_depth_table(scaling_technique_name: str = "FLEXIBLEAUTO") -> dict[s
     doubling of the degree, which ``cheb_depth`` extrapolates).
     """
     path = _cache_file(scaling_technique_name)
-    if os.path.exists(path):
+    try:
         with open(path) as fh:
             d = json.load(fh)
-        if "cheb_unit" in d:          # a table without it is measured again
-            return {"offset": d["offset"], "cheb": {int(k): v for k, v in d["cheb"].items()},
-                    "poly": {int(k): v for k, v in d["poly"].items()},
-                    "cheb_unit": {int(k): v for k, v in d["cheb_unit"].items()}}
+        return {"offset": d["offset"], **{name: {int(k): v for k, v in d[name].items()}
+                                          for name in ("cheb", "poly", "cheb_unit")}}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass                          # no table, or one that is incomplete or damaged: it is measured again
     cc, kp = _probe_context(SCALING_TECHNIQUES[scaling_technique_name])
     x = np.linspace(-0.9, 0.9, cc.GetRingDimension() // 2)
     ct = cc.Encrypt(kp.publicKey, cc.MakeCKKSPackedPlaintext(x))
@@ -158,8 +158,10 @@ def measured_depth_table(scaling_technique_name: str = "FLEXIBLEAUTO") -> dict[s
     table = {"offset": offset, "cheb": cheb, "poly": poly, "cheb_unit": cheb_unit}
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as fh:
+        # another process never reads half a table
+        with tempfile.NamedTemporaryFile("w", dir=os.path.dirname(path), suffix=".tmp", delete=False) as fh:
             json.dump(table, fh)
+        os.replace(fh.name, path)
     except OSError:
         pass
     return table
