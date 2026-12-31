@@ -16,7 +16,7 @@
 <p align="center">
   <a href="https://github.com/enkando/ckksml/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI" src="https://github.com/enkando/ckksml/actions/workflows/ci.yml/badge.svg?branch=main&event=push"></a>
   <a href="https://pypi.org/project/ckksml/"><img alt="PyPI" src="https://img.shields.io/pypi/v/ckksml?label=PyPI"></a>
-  <a href="#installation"><img alt="Python 3.12 | 3.13 | 3.14" src="https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue"></a>
+  <a href="#installation"><img alt="Python 3.12 | 3.13 | 3.14 | 3.15" src="https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14%20%7C%203.15-blue"></a>
   <a href="https://github.com/enkando/ckksml/blob/main/LICENSE"><img alt="License: BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-blue"></a>
   <a href="https://colab.research.google.com/github/enkando/ckksml/blob/main/examples/colab_quickstart.ipynb"><img alt="Open in Colab" src="https://colab.research.google.com/assets/colab-badge.svg"></a>
 </p>
@@ -109,11 +109,11 @@ pip install "ckksml[all-backends]"                    # OpenFHE, Lattigo and Mic
 
 | System | OpenFHE | Lattigo | SEAL | Python |
 |---|:-:|:-:|:-:|---|
-| Linux x86-64 | ✓ | ✓ | ✓ | 3.12, 3.13, 3.14 |
-| Linux ARM64 | ✓ | ✓ | ✓ | 3.12, 3.13, 3.14 |
-| Windows x86-64 | ✓ | ✓ | ✓ | 3.12, 3.13, 3.14 |
-| macOS, Apple silicon | ✓ | ✓ | ✓ | 3.12, 3.13, 3.14 |
-| macOS, Intel | ✓ | ✓ | ✓ | 3.12, 3.13, 3.14 |
+| Linux x86-64 | ✓ | ✓ | ✓ | 3.12, 3.13, 3.14, 3.15 |
+| Linux ARM64 | ✓ | ✓ | ✓ | 3.12, 3.13, 3.14, 3.15 |
+| Windows x86-64 | ✓ | ✓ | ✓ | 3.12, 3.13, 3.14, 3.15 |
+| macOS, Apple silicon | ✓ | ✓ | ✓ | 3.12, 3.13, 3.14, 3.15 |
+| macOS, Intel | ✓ | ✓ | ✓ | 3.12, 3.13, 3.14, 3.15 |
 
 ✓: `pip install` brings a compiled package, and the CI installs it on a clean machine of that system and runs
 encrypted predictions with it. The packages need glibc 2.28 or later on Linux (Ubuntu 20.04, Debian 10, RHEL 8),

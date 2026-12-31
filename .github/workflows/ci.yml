@@ -85,18 +85,23 @@ jobs:
           - { os: ubuntu-22.04, python: "3.12" }
           - { os: ubuntu-24.04, python: "3.13" }
           - { os: ubuntu-24.04, python: "3.14" }
+          - { os: ubuntu-24.04, python: "3.15" }
           - { os: ubuntu-24.04-arm, python: "3.12" }
           - { os: ubuntu-24.04-arm, python: "3.13" }
           - { os: ubuntu-24.04-arm, python: "3.14" }
+          - { os: ubuntu-24.04-arm, python: "3.15" }
           - { os: windows-2025, python: "3.12" }
           - { os: windows-2025, python: "3.13" }
           - { os: windows-2025, python: "3.14" }
+          - { os: windows-2025, python: "3.15" }
           - { os: macos-26-intel, python: "3.12" }
           - { os: macos-26-intel, python: "3.13" }
           - { os: macos-26-intel, python: "3.14" }
+          - { os: macos-26-intel, python: "3.15" }
           - { os: macos-15, python: "3.12" }
           - { os: macos-15, python: "3.13" }
           - { os: macos-26, python: "3.14" }
+          - { os: macos-26, python: "3.15" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     name: install (${{ matrix.os }}, Python ${{ matrix.python }})
@@ -128,6 +133,7 @@ jobs:
           - { os: ubuntu-24.04, python: "3.12", deps: latest, extras: "xgboost,torch,test" }
           - { os: ubuntu-24.04, python: "3.13", deps: latest, extras: "xgboost,torch,test" }
           - { os: ubuntu-24.04, python: "3.14", deps: latest, extras: "xgboost,torch,test" }
+          - { os: ubuntu-24.04, python: "3.15", deps: latest, extras: "xgboost,torch,test" }
           - { os: windows-2025, python: "3.13", deps: latest, extras: "xgboost,torch,test" }
           - { os: macos-26, python: "3.13", deps: latest, extras: "xgboost,torch,test" }
           - { os: macos-26-intel, python: "3.13", deps: latest, extras: "xgboost,test" }

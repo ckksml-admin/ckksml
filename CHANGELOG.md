@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.2 (2027-01-01)
+
+Python 3.15. Models, parameters and results are the ones of 0.1.1.
+
+- `pip install ckksml` brings OpenFHE on Python 3.15 as well, on Linux, Windows and macOS. Before, only `fhe="simulate"` worked
+  there. The Lattigo and Microsoft SEAL backends run on it too.
+- Tested with NumPy 2.6.
+- any-lattigo 0.1.2, the package of the Lattigo backend, is built with Go 1.26.12, which corrects security problems in the
+  standard library of Go. In an existing installation: `pip install --upgrade any-lattigo`.
+
 ## 0.1.1 (2026-12-28)
 
 Corrections and clearer messages. Models, parameters and results are the ones of 0.1.0.
